@@ -32,7 +32,8 @@ function isSolved(tiles: number[]): boolean {
 
 function createShuffledTiles(count: number): number[] {
   const arr = Array.from({ length: count }, (_, i) => i);
-  // Crypto-backed Fisher-Yates shuffle, guaranteed not already solved
+  const minMisplaced = Math.ceil(count * 0.75);
+  // Crypto-backed Fisher-Yates shuffle guaranteeing a tough scramble (>=75% misplaced)
   let attempts = 0;
   do {
     const rand = new Uint32Array(count);
@@ -42,7 +43,10 @@ function createShuffledTiles(count: number): number[] {
       [arr[i], arr[j]] = [arr[j], arr[i]];
     }
     attempts += 1;
-  } while (isSolved(arr) && attempts < 10);
+  } while (
+    (isSolved(arr) || arr.filter((val, idx) => val !== idx).length < minMisplaced) &&
+    attempts < 25
+  );
   if (isSolved(arr) && count >= 2) {
     [arr[0], arr[1]] = [arr[1], arr[0]];
   }
@@ -163,6 +167,15 @@ export function PromoPuzzleSection({ lang, photos, settings, onUsePromoCode }: P
     }, 1000);
     return () => window.clearInterval(interval);
   }, [started, status]);
+
+  // Auto-hide the original preview after 3 seconds to keep the challenge fair and demanding
+  useEffect(() => {
+    if (!showPreview || status !== 'playing') return;
+    const timer = window.setTimeout(() => {
+      setShowPreview(false);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [showPreview, status]);
 
   const recordWin = useCallback(
     async (elapsed: number, photo: PhotoItem) => {
@@ -300,7 +313,7 @@ export function PromoPuzzleSection({ lang, photos, settings, onUsePromoCode }: P
                 className={`mt-0.5 font-display text-2xl font-semibold tabular-nums flex items-center gap-1.5 ${
                   status === 'expired'
                     ? 'text-red-300'
-                    : remainingSec <= 60 && started
+                    : remainingSec <= 30 && started
                       ? 'text-amber-300'
                       : 'text-[#DAF1DE]'
                 }`}
@@ -337,11 +350,11 @@ export function PromoPuzzleSection({ lang, photos, settings, onUsePromoCode }: P
               {showPreview ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               {showPreview
                 ? lang === 'fr'
-                  ? 'Masquer le modèle'
-                  : 'Hide preview'
+                  ? 'Aperçu (3s)'
+                  : 'Preview (3s)'
                 : lang === 'fr'
-                  ? 'Voir le modèle'
-                  : 'Peek original'}
+                  ? 'Aperçu rapide (3s)'
+                  : 'Quick peek (3s)'}
             </button>
             <button
               type="button"
@@ -471,7 +484,6 @@ export function PromoPuzzleSection({ lang, photos, settings, onUsePromoCode }: P
                   const bgX = gridSize > 1 ? (col / (gridSize - 1)) * 100 : 0;
                   const bgY = gridSize > 1 ? (row / (gridSize - 1)) * 100 : 0;
                   const isSelected = selectedSlot === slotIndex;
-                  const isCorrect = pieceIndex === slotIndex;
 
                   return (
                     <button
@@ -492,9 +504,7 @@ export function PromoPuzzleSection({ lang, photos, settings, onUsePromoCode }: P
                       className={`relative w-full h-full rounded-[2px] overflow-hidden transition-transform duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#DAF1DE] ${
                         isSelected
                           ? 'ring-2 ring-[#DAF1DE] scale-[0.95] z-10'
-                          : isCorrect
-                            ? 'ring-1 ring-[#8EB69B]/45'
-                            : 'hover:opacity-90'
+                          : 'hover:opacity-90'
                       }`}
                     />
                   );

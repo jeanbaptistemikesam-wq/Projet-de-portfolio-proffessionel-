@@ -3,8 +3,8 @@ import type { AppSettings, ExperienceItem, PhotoCategory, PhotoItem, ServiceItem
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   puzzleEnabled: true,
   puzzleDiscountPercent: 10,
-  puzzleTimeLimitMinutes: 10,
-  puzzleGridSize: 3,
+  puzzleTimeLimitMinutes: 3,
+  puzzleGridSize: 4,
   clientSpaceEnabled: true,
   defaultAllowDownload: true,
   promoNoteFr: 'Mentionnez votre code lors de votre demande de devis pour appliquer la réduction.',

@@ -42,8 +42,8 @@ export function AdminSettingsTab({ lang, settings, onRefresh }: Props) {
       await setDoc(doc(db, 'appSettings', 'main'), {
         puzzleEnabled,
         puzzleDiscountPercent: Math.max(1, Math.min(50, Math.round(Number(discount) || 10))),
-        puzzleTimeLimitMinutes: Math.max(1, Math.min(60, Math.round(Number(timeLimit) || 10))),
-        puzzleGridSize: gridSize === 4 ? 4 : 3,
+        puzzleTimeLimitMinutes: Math.max(1, Math.min(60, Math.round(Number(timeLimit) || 3))),
+        puzzleGridSize: gridSize === 3 ? 3 : 4,
         clientSpaceEnabled,
         defaultAllowDownload,
         promoNoteFr: clampString(promoNoteFr, LIMITS.promoNote),

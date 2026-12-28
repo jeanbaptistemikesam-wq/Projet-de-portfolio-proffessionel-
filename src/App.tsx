@@ -181,7 +181,7 @@ export default function App() {
       setAppSettings({
         ...DEFAULT_APP_SETTINGS,
         ...data,
-        puzzleGridSize: data.puzzleGridSize === 4 ? 4 : 3,
+        puzzleGridSize: data.puzzleGridSize === 3 ? 3 : 4,
       });
     }
 
