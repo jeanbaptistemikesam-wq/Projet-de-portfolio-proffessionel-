@@ -225,7 +225,7 @@
       "description": "Admin notification log for client photo downloads, public consent updates, and puzzle promo wins.",
       "type": "object",
       "properties": {
-        "kind": { "type": "string", "enum": ["photo_download", "consent_update", "promo_won"] },
+        "kind": { "type": "string", "enum": ["photo_download", "consent_update", "promo_won", "photo_comment", "client_review"] },
         "galleryId": { "type": "string", "maxLength": 128 },
         "clientName": { "type": "string", "maxLength": 120 },
         "photoTitle": { "type": "string", "maxLength": 120 },
@@ -235,6 +235,34 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["kind", "galleryId", "clientName", "photoTitle", "detail", "consentValue", "isRead", "createdAt"]
+    },
+    "ClientReview": {
+      "title": "ClientReview",
+      "description": "Public client testimonial and 1-5 star appreciation rating with emoji support.",
+      "type": "object",
+      "properties": {
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "projectRef": { "type": "string", "maxLength": 120 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "language": { "type": "string", "enum": ["fr", "en"] },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorName", "projectRef", "rating", "comment", "language", "approved", "createdAt"]
+    },
+    "PhotoComment": {
+      "title": "PhotoComment",
+      "description": "Emoji-enabled comment and optional 1-5 star rating on a published or private client photo.",
+      "type": "object",
+      "properties": {
+        "photoId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["photoId", "authorName", "rating", "comment", "createdAt"]
     }
   },
   "firestore": {
@@ -288,7 +316,19 @@
     },
     "/notifications/{notifId}": {
       "schema": { "$ref": "#/entities/Notification" },
-      "description": "Admin-only notifications for client downloads, consent decisions, and promo wins."
+      "description": "Admin-only notifications for client downloads, consent decisions, promo wins, reviews, and comments."
+    },
+    "/clientReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ClientReview" },
+      "description": "Client-submitted testimonials and 1-5 star appreciation ratings."
+    },
+    "/publicPhotoComments/{commentId}": {
+      "schema": { "$ref": "#/entities/PhotoComment" },
+      "description": "Comments and ratings on published portfolio photographs."
+    },
+    "/clientGalleries/{codeHash}/photos/{photoId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PhotoComment" },
+      "description": "Private comments and ratings on deliverable client gallery photographs."
     }
   }
 }

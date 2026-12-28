@@ -1,9 +1,11 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
   increment,
+  limit,
   orderBy,
   query,
   serverTimestamp,
@@ -12,16 +14,19 @@ import {
 } from 'firebase/firestore';
 import { motion } from 'framer-motion';
 import {
+  ArrowRight,
   Check,
   Download,
   KeyRound,
   Lock,
   LogOut,
+  MessageSquareHeart,
   ShieldCheck,
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { EmojiCommentBox } from '../components/EmojiCommentBox';
 import { SHUTTER_EASE, ViewfinderFrame } from '../components/PhotoMotion';
 import { db } from '../lib/firebase';
 import {
@@ -36,20 +41,26 @@ import {
 import type {
   AppSettings,
   ClientGallery,
+  ClientGalleryAdminMeta,
   ClientPhotoItem,
   Language,
+  PhotoCommentItem,
   PublicConsent,
 } from '../types';
 
 interface Props {
   lang: Language;
   settings: AppSettings;
+  isAdmin: boolean;
 }
 
-export function ClientSpacePage({ lang, settings }: Props) {
+export function ClientSpacePage({ lang, settings, isAdmin }: Props) {
   const [codeInput, setCodeInput] = useState('');
   const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState('');
+
+  const [adminGalleries, setAdminGalleries] = useState<ClientGalleryAdminMeta[]>([]);
+  const [loadingAdminList, setLoadingAdminList] = useState(false);
 
   const [codeHash, setCodeHash] = useState('');
   const [gallery, setGallery] = useState<ClientGallery | null>(null);
@@ -60,13 +71,50 @@ export function ClientSpacePage({ lang, settings }: Props) {
   const [consentSavedNotice, setConsentSavedNotice] = useState('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
+  const [openCommentsPhotoId, setOpenCommentsPhotoId] = useState<string | null>(null);
+  const [photoComments, setPhotoComments] = useState<Record<string, PhotoCommentItem[]>>({});
+  const [loadingCommentsFor, setLoadingCommentsFor] = useState<string | null>(null);
+  const [submittingCommentFor, setSubmittingCommentFor] = useState<string | null>(null);
+  const [commentErrors, setCommentErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setAdminGalleries([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingAdminList(true);
+    void (async () => {
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'clientGalleryCodes'), orderBy('createdAt', 'desc'), limit(100))
+        );
+        if (!cancelled) {
+          setAdminGalleries(
+            snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<ClientGalleryAdminMeta, 'id'>),
+            }))
+          );
+        }
+      } catch {
+        // Keep empty on transient error
+      } finally {
+        if (!cancelled) setLoadingAdminList(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
+
   const emitNotification = async (payload: {
-    kind: 'photo_download' | 'consent_update';
+    kind: 'photo_download' | 'consent_update' | 'photo_comment';
     photoTitle: string;
     detail: string;
     consentValue: '' | PublicConsent;
   }) => {
-    if (!gallery) return;
+    if (!gallery || isAdmin) return;
     try {
       const notifRef = doc(collection(db, 'notifications'));
       await setDoc(notifRef, {
@@ -81,6 +129,58 @@ export function ClientSpacePage({ lang, settings }: Props) {
       });
     } catch (err) {
       console.warn('Notification write skipped:', err);
+    }
+  };
+
+  const openGalleryByHash = async (hash: string) => {
+    const galSnap = await getDoc(doc(db, 'clientGalleries', hash));
+    if (!galSnap.exists()) {
+      setError(
+        lang === 'fr'
+          ? 'Code introuvable ou galerie désactivée. Vérifiez votre code auprès de Mike Sam.'
+          : 'Code not found or gallery disabled. Please verify your code with Mike Sam.'
+      );
+      return;
+    }
+
+    const galData = galSnap.data() as ClientGallery;
+    if (!galData.active && !isAdmin) {
+      setError(
+        lang === 'fr'
+          ? 'Cette galerie privée est temporairement désactivée.'
+          : 'This private gallery is currently disabled.'
+      );
+      return;
+    }
+
+    const photosSnap = await getDocs(
+      query(collection(db, 'clientGalleries', hash, 'photos'), orderBy('sortOrder', 'asc'))
+    );
+    const photoList = photosSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<ClientPhotoItem, 'id'>),
+    }));
+
+    setCodeHash(hash);
+    setGallery(galData);
+    setPhotos(photoList);
+    setFeedbackDraft(galData.clientFeedback || '');
+  };
+
+  const handleAdminOpenGallery = async (meta: ClientGalleryAdminMeta) => {
+    setError('');
+    setConsentSavedNotice('');
+    setUnlocking(true);
+    try {
+      await openGalleryByHash(meta.codeHash);
+    } catch {
+      setError(
+        lang === 'fr'
+          ? 'Impossible d’ouvrir cette galerie.'
+          : 'Unable to open this gallery.'
+      );
+    } finally {
+      setUnlocking(false);
     }
   };
 
@@ -102,38 +202,7 @@ export function ClientSpacePage({ lang, settings }: Props) {
     setUnlocking(true);
     try {
       const hash = await sha256Hex(normalized);
-      const galSnap = await getDoc(doc(db, 'clientGalleries', hash));
-      if (!galSnap.exists()) {
-        setError(
-          lang === 'fr'
-            ? 'Code introuvable ou galerie désactivée. Vérifiez votre code auprès de Mike Sam.'
-            : 'Code not found or gallery disabled. Please verify your code with Mike Sam.'
-        );
-        return;
-      }
-
-      const galData = galSnap.data() as ClientGallery;
-      if (!galData.active) {
-        setError(
-          lang === 'fr'
-            ? 'Cette galerie privée est temporairement désactivée.'
-            : 'This private gallery is currently disabled.'
-        );
-        return;
-      }
-
-      const photosSnap = await getDocs(
-        query(collection(db, 'clientGalleries', hash, 'photos'), orderBy('sortOrder', 'asc'))
-      );
-      const photoList = photosSnap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<ClientPhotoItem, 'id'>),
-      }));
-
-      setCodeHash(hash);
-      setGallery(galData);
-      setPhotos(photoList);
-      setFeedbackDraft(galData.clientFeedback || '');
+      await openGalleryByHash(hash);
     } catch {
       setError(
         lang === 'fr'
@@ -274,16 +343,106 @@ export function ClientSpacePage({ lang, settings }: Props) {
     }
   };
 
+  const loadPhotoComments = async (hash: string, photoId: string) => {
+    setLoadingCommentsFor(photoId);
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'clientGalleries', hash, 'photos', photoId, 'comments'),
+          orderBy('createdAt', 'asc'),
+          limit(50)
+        )
+      );
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<PhotoCommentItem, 'id'>),
+      }));
+      setPhotoComments((prev) => ({ ...prev, [photoId]: list }));
+    } catch {
+      setPhotoComments((prev) => ({ ...prev, [photoId]: [] }));
+    } finally {
+      setLoadingCommentsFor(null);
+    }
+  };
+
+  const handleToggleComments = (photoId: string) => {
+    if (!codeHash) return;
+    if (openCommentsPhotoId === photoId) {
+      setOpenCommentsPhotoId(null);
+      return;
+    }
+    setOpenCommentsPhotoId(photoId);
+    void loadPhotoComments(codeHash, photoId);
+  };
+
+  const handleSubmitPhotoComment = async (
+    photo: ClientPhotoItem,
+    payload: { authorName: string; rating: number; comment: string }
+  ): Promise<boolean> => {
+    if (!gallery || !codeHash) return false;
+    setSubmittingCommentFor(photo.id);
+    setCommentErrors((prev) => ({ ...prev, [photo.id]: '' }));
+    try {
+      const cleanName = clampString(payload.authorName, LIMITS.reviewAuthorMax);
+      const cleanComment = clampString(payload.comment, LIMITS.photoCommentMax);
+      const cleanRating = Math.max(0, Math.min(5, Math.round(payload.rating)));
+      await setDoc(doc(collection(db, 'clientGalleries', codeHash, 'photos', photo.id, 'comments')), {
+        photoId: photo.id,
+        authorName: cleanName,
+        rating: cleanRating,
+        comment: cleanComment,
+        createdAt: serverTimestamp(),
+      });
+      await emitNotification({
+        kind: 'photo_comment',
+        photoTitle: photo.title,
+        detail: clampString(
+          `${cleanName}${cleanRating > 0 ? ` (${cleanRating}/5★)` : ''} · « ${photo.title} » : ${cleanComment}`,
+          LIMITS.notifDetail
+        ),
+        consentValue: '',
+      });
+      await loadPhotoComments(codeHash, photo.id);
+      return true;
+    } catch {
+      setCommentErrors((prev) => ({
+        ...prev,
+        [photo.id]:
+          lang === 'fr'
+            ? 'Impossible d’enregistrer ce commentaire.'
+            : 'Unable to save this comment.',
+      }));
+      return false;
+    } finally {
+      setSubmittingCommentFor(null);
+    }
+  };
+
+  const handleDeletePhotoComment = async (photoId: string, commentId: string) => {
+    if (!codeHash || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'clientGalleries', codeHash, 'photos', photoId, 'comments', commentId));
+      setPhotoComments((prev) => ({
+        ...prev,
+        [photoId]: (prev[photoId] || []).filter((c) => c.id !== commentId),
+      }));
+    } catch {
+      // Ignore errors
+    }
+  };
+
   const handleLock = () => {
     setGallery(null);
     setPhotos([]);
     setCodeHash('');
     setCodeInput('');
     setConsentSavedNotice('');
+    setOpenCommentsPhotoId(null);
+    setPhotoComments({});
     setError('');
   };
 
-  if (!settings.clientSpaceEnabled) {
+  if (!settings.clientSpaceEnabled && !isAdmin) {
     return (
       <section className="max-w-lg mx-auto px-5 py-24 text-center space-y-4">
         <Lock className="w-8 h-8 text-[#8EB69B] mx-auto" aria-hidden="true" />
@@ -301,7 +460,68 @@ export function ClientSpacePage({ lang, settings }: Props) {
 
   if (!gallery) {
     return (
-      <section className="max-w-xl mx-auto px-5 py-16 md:py-24">
+      <section className={`${isAdmin ? 'max-w-3xl' : 'max-w-xl'} mx-auto px-5 py-16 md:py-24 space-y-8`}>
+        {isAdmin && (
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, ease: SHUTTER_EASE }}
+            className="p-6 md:p-8 rounded-md bg-[#0B2B26]/80 border border-[#8EB69B]/55 space-y-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-1">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-[#8EB69B] flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  {lang === 'fr' ? 'Accès administrateur · Sans code' : 'Admin access · No code required'}
+                </p>
+                <h2 className="font-display text-3xl font-semibold text-[#DAF1DE]">
+                  {lang === 'fr' ? 'Ouvrir une galerie client' : 'Open a client gallery'}
+                </h2>
+              </div>
+              {!settings.clientSpaceEnabled && (
+                <span className="px-2.5 py-1 rounded text-[11px] bg-amber-950/50 border border-amber-400/40 text-amber-200">
+                  {lang === 'fr' ? 'Fermé au public' : 'Closed to public'}
+                </span>
+              )}
+            </div>
+
+            {loadingAdminList ? (
+              <p className="text-xs text-[#8EB69B]">
+                {lang === 'fr' ? 'Chargement des galeries...' : 'Loading galleries...'}
+              </p>
+            ) : adminGalleries.length === 0 ? (
+              <p className="text-sm text-[#8EB69B]">
+                {lang === 'fr'
+                  ? 'Aucune galerie privée n’a encore été créée. Ajoutez-en une dans Administration → Espace client.'
+                  : 'No private galleries created yet. Add one in Admin → Client Space.'}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {adminGalleries.map((meta) => (
+                  <button
+                    key={meta.id}
+                    type="button"
+                    disabled={unlocking}
+                    onClick={() => void handleAdminOpenGallery(meta)}
+                    className="p-4 rounded border border-[#235347] bg-[#051F20] hover:border-[#8EB69B] hover:bg-[#0A0A0A]/60 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-display text-xl font-semibold text-[#DAF1DE] truncate">
+                        {meta.clientName}
+                      </p>
+                      <p className="text-xs text-[#8EB69B] truncate">
+                        {lang === 'fr' ? meta.titleFr : meta.titleEn}
+                        {!meta.active && (lang === 'fr' ? ' · Inactive' : ' · Disabled')}
+                      </p>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-[#8EB69B] shrink-0" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </motion.div>
+        )}
+
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -322,8 +542,12 @@ export function ClientSpacePage({ lang, settings }: Props) {
               </h1>
               <p className="text-sm text-[#8EB69B] leading-relaxed">
                 {lang === 'fr'
-                  ? 'Saisissez le code personnel remis par JeanBaptiste Mike Sam pour consulter et télécharger vos photos en toute confidentialité.'
-                  : 'Enter the personal code shared by JeanBaptiste Mike Sam to view and download your photos privately.'}
+                  ? isAdmin
+                    ? 'Ou testez l’accès exactement comme un client en saisissant un code personnel ci-dessous.'
+                    : 'Saisissez le code personnel remis par JeanBaptiste Mike Sam pour consulter et télécharger vos photos en toute confidentialité.'
+                  : isAdmin
+                    ? 'Or test access just like a client by entering a personal code below.'
+                    : 'Enter the personal code shared by JeanBaptiste Mike Sam to view and download your photos privately.'}
               </p>
             </div>
 
@@ -385,9 +609,19 @@ export function ClientSpacePage({ lang, settings }: Props) {
     <section className="max-w-[1280px] mx-auto px-5 md:px-10 py-14 md:py-20 space-y-12">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 border-b border-[#163832] pb-8">
         <div className="space-y-2">
-          <p className="text-xs uppercase tracking-[0.14em] text-[#8EB69B]">
-            {lang === 'fr' ? 'Galerie privée' : 'Private gallery'} · {gallery.clientName}
-          </p>
+          <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.14em] text-[#8EB69B]">
+            <span>{lang === 'fr' ? 'Galerie privée' : 'Private gallery'} · {gallery.clientName}</span>
+            {isAdmin && (
+              <span className="px-2 py-0.5 rounded bg-[#235347] text-[#DAF1DE] text-[10px] tracking-wider">
+                {lang === 'fr' ? 'Mode admin' : 'Admin view'}
+              </span>
+            )}
+            {isAdmin && !gallery.active && (
+              <span className="px-2 py-0.5 rounded bg-amber-950/60 border border-amber-400/40 text-amber-200 text-[10px]">
+                {lang === 'fr' ? 'Inactive pour le client' : 'Inactive for client'}
+              </span>
+            )}
+          </div>
           <h1 className="font-display text-4xl md:text-6xl font-bold text-[#DAF1DE]">
             {galleryTitle}
           </h1>
@@ -403,7 +637,13 @@ export function ClientSpacePage({ lang, settings }: Props) {
           className="self-start md:self-end min-h-[42px] px-4 py-2 rounded border border-[#235347] text-xs font-medium text-[#DAF1DE] hover:bg-[#0B2B26] inline-flex items-center gap-2 cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-          {lang === 'fr' ? 'Quitter la galerie' : 'Exit gallery'}
+          {isAdmin
+            ? lang === 'fr'
+              ? 'Changer de galerie'
+              : 'Switch gallery'
+            : lang === 'fr'
+              ? 'Quitter la galerie'
+              : 'Exit gallery'}
         </button>
       </div>
 
@@ -567,6 +807,43 @@ export function ClientSpacePage({ lang, settings }: Props) {
                         ? 'Téléchargement désactivé pour cette galerie'
                         : 'Downloads disabled for this gallery'}
                     </p>
+                  )}
+
+                  {/* Collapsible appreciation & emoji comments */}
+                  <button
+                    type="button"
+                    onClick={() => handleToggleComments(photo.id)}
+                    className={`w-full min-h-[38px] px-3 py-1.5 rounded border text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                      openCommentsPhotoId === photo.id
+                        ? 'border-[#8EB69B] bg-[#0B2B26] text-[#DAF1DE]'
+                        : 'border-[#163832] bg-[#0A0A0A]/50 text-[#8EB69B] hover:border-[#235347] hover:text-[#DAF1DE]'
+                    }`}
+                  >
+                    <MessageSquareHeart className="w-3.5 h-3.5" aria-hidden="true" />
+                    {lang === 'fr' ? 'Commenter & noter' : 'Rate & comment'}
+                    {(photoComments[photo.id]?.length || 0) > 0 && (
+                      <span className="tabular-nums">({photoComments[photo.id].length})</span>
+                    )}
+                  </button>
+
+                  {openCommentsPhotoId === photo.id && (
+                    <div className="pt-3 border-t border-[#163832]">
+                      <EmojiCommentBox
+                        lang={lang}
+                        comments={photoComments[photo.id] || []}
+                        loading={loadingCommentsFor === photo.id}
+                        submitting={submittingCommentFor === photo.id}
+                        defaultAuthorName={isAdmin ? '' : gallery.clientName}
+                        compact
+                        error={commentErrors[photo.id] || ''}
+                        onSubmit={(payload) => handleSubmitPhotoComment(photo, payload)}
+                        onDelete={
+                          isAdmin
+                            ? (commentId) => handleDeletePhotoComment(photo.id, commentId)
+                            : undefined
+                        }
+                      />
+                    </div>
                   )}
                 </div>
               </div>

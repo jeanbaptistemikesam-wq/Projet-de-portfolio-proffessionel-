@@ -7,6 +7,7 @@ import {
   ViewfinderFrame,
 } from '../components/PhotoMotion';
 import { ServiceIcon } from '../components/ServiceIcon';
+import { StarRatingDisplay } from '../components/EmojiCommentBox';
 import { PromoPuzzleSection } from '../components/PromoPuzzleSection';
 import { IDENTITY, PHOTO_CATEGORIES } from '../lib/constants';
 import { CATEGORY_LABELS, UI_TEXT } from '../lib/i18n';
@@ -14,6 +15,7 @@ import { isSafeAssetUrl, isSafeHttpsUrl, optimizeCloudinaryUrl } from '../lib/va
 import type {
   AppSettings,
   ArticleItem,
+  ClientReviewItem,
   Language,
   PageRoute,
   PhotoCategory,
@@ -29,6 +31,7 @@ interface Props {
   services: ServiceItem[];
   photos: PhotoItem[];
   testimonials: TestimonialItem[];
+  clientReviews: ClientReviewItem[];
   articles: ArticleItem[];
   settings: AppSettings;
   onUsePromoCode: (code: string, discountPercent: number) => void;
@@ -47,6 +50,7 @@ export function HomePage({
   services,
   photos,
   testimonials,
+  clientReviews,
   articles,
   settings,
   onUsePromoCode,
@@ -398,7 +402,7 @@ export function HomePage({
       </motion.section>
 
       {/* Conditional Testimonials Preview (ONLY rendered when non-empty) */}
-      {testimonials.length > 0 && (
+      {(testimonials.length > 0 || clientReviews.length > 0) && (
         <motion.section
           variants={fadeUp}
           initial="hidden"
@@ -415,12 +419,29 @@ export function HomePage({
               onClick={() => onNavigate('testimonials')}
               className="text-sm text-[#8EB69B] hover:text-[#DAF1DE] inline-flex items-center gap-2 cursor-pointer"
             >
-              {lang === 'fr' ? 'Tout voir' : 'View all'}
+              {lang === 'fr' ? 'Tout voir & laisser un avis' : 'View all & review'}
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {testimonials.slice(0, 3).map((item) => (
+            {clientReviews.slice(0, 3).map((item) => (
+              <blockquote
+                key={item.id}
+                className="p-7 rounded-md bg-[#051F20] border border-[#163832] flex flex-col justify-between gap-6"
+              >
+                <div className="space-y-3">
+                  <StarRatingDisplay value={item.rating} size="sm" />
+                  <p className="text-sm leading-relaxed text-[#DAF1DE]/90 whitespace-pre-wrap break-words">
+                    {item.comment}
+                  </p>
+                </div>
+                <footer className="space-y-0.5 text-xs">
+                  <p className="font-medium text-[#DAF1DE]">{item.authorName}</p>
+                  {item.projectRef && <p className="text-[#8EB69B]">{item.projectRef}</p>}
+                </footer>
+              </blockquote>
+            ))}
+            {testimonials.slice(0, Math.max(0, 3 - clientReviews.length)).map((item) => (
               <blockquote
                 key={item.id}
                 className="p-7 rounded-md bg-[#051F20] border border-[#163832] flex flex-col justify-between gap-6"

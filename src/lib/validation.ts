@@ -44,6 +44,11 @@ export const LIMITS = {
   accessCodeMin: 6,
   accessCodeMax: 32,
   notifDetail: 300,
+  reviewAuthorMin: 2,
+  reviewAuthorMax: 80,
+  reviewCommentMin: 5,
+  reviewCommentMax: 1000,
+  photoCommentMax: 500,
 } as const;
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

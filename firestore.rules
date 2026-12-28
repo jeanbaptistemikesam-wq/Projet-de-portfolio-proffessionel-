@@ -322,13 +322,43 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'kind', 'galleryId', 'clientName', 'photoTitle', 'detail', 'consentValue', 'isRead', 'createdAt'
         ])
-        && data.kind in ['photo_download', 'consent_update', 'promo_won']
+        && data.kind in ['photo_download', 'consent_update', 'promo_won', 'photo_comment', 'client_review']
         && data.galleryId is string && data.galleryId.size() <= 128
         && data.clientName is string && data.clientName.size() <= 120
         && data.photoTitle is string && data.photoTitle.size() <= 120
         && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 300
         && data.consentValue in ['', 'pending', 'yes', 'no']
         && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidClientReview(data) {
+      return data.keys().hasAll([
+          'authorName', 'projectRef', 'rating', 'comment', 'language', 'approved', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'authorName', 'projectRef', 'rating', 'comment', 'language', 'approved', 'createdAt'
+        ])
+        && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80
+        && data.projectRef is string && data.projectRef.size() <= 120
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 1000
+        && data.language in ['fr', 'en']
+        && data.approved is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPhotoComment(data) {
+      return data.keys().hasAll([
+          'photoId', 'authorName', 'rating', 'comment', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'photoId', 'authorName', 'rating', 'comment', 'createdAt'
+        ])
+        && isValidId(data.photoId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.rating is int && data.rating >= 0 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 500
         && data.createdAt is timestamp;
     }
 
@@ -511,6 +541,26 @@ service cloud.firestore {
             )
           );
         allow delete: if isAdmin() && isValidCodeHash(codeHash) && isValidId(photoId);
+
+        match /comments/{commentId} {
+          allow get, list: if isAdmin() || (
+            isValidCodeHash(codeHash)
+            && get(/databases/$(database)/documents/clientGalleries/$(codeHash)).data.active == true
+          );
+          allow create: if (
+              isAdmin() || (
+                isValidCodeHash(codeHash)
+                && get(/databases/$(database)/documents/clientGalleries/$(codeHash)).data.active == true
+              )
+            )
+            && isValidId(photoId)
+            && isValidId(commentId)
+            && isValidPhotoComment(incoming())
+            && incoming().photoId == photoId
+            && incoming().createdAt == request.time;
+          allow update: if false;
+          allow delete: if isAdmin() && isValidCodeHash(codeHash) && isValidId(photoId) && isValidId(commentId);
+        }
       }
     }
 
@@ -538,6 +588,29 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
       allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    match /clientReviews/{reviewId} {
+      allow get: if isAdmin() || (isValidId(reviewId) && existing().approved == true);
+      allow list: if resource.data.approved == true || isAdmin();
+      allow create: if isValidId(reviewId)
+        && isValidClientReview(incoming())
+        && incoming().approved == true
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(reviewId)
+        && isValidClientReview(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['approved']);
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    match /publicPhotoComments/{commentId} {
+      allow get, list: if true;
+      allow create: if isValidId(commentId)
+        && isValidPhotoComment(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(commentId);
     }
   }
 }

@@ -33,9 +33,11 @@ import type {
   AppSettings,
   ArticleItem,
   ClientGalleryAdminMeta,
+  ClientReviewItem,
   ContactMessage,
   ExperienceItem,
   Language,
+  PhotoCommentItem,
   PhotoItem,
   PromoCodeRecord,
   ServiceItem,
@@ -95,23 +97,37 @@ export function AdminPage({
   const [clientGalleries, setClientGalleries] = useState<ClientGalleryAdminMeta[]>([]);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [promoCodes, setPromoCodes] = useState<PromoCodeRecord[]>([]);
+  const [allClientReviews, setAllClientReviews] = useState<ClientReviewItem[]>([]);
+  const [publicPhotoComments, setPublicPhotoComments] = useState<PhotoCommentItem[]>([]);
 
   const authorized = isAuthorizedAdmin(user);
 
   const loadAdminPrivateData = useCallback(async () => {
     if (!authorized) return;
     try {
-      const [cloudStatus, articlesSnap, messagesSnap, galleriesSnap, notifsSnap, promosSnap] =
-        await Promise.all([
-          checkCloudinaryStatus(),
-          getDocs(query(collection(db, 'articles'), orderBy('createdAt', 'desc'), limit(50))),
-          getDocs(query(collection(db, 'messages'), orderBy('createdAt', 'desc'), limit(100))),
-          getDocs(
-            query(collection(db, 'clientGalleryCodes'), orderBy('createdAt', 'desc'), limit(100))
-          ),
-          getDocs(query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(100))),
-          getDocs(query(collection(db, 'promoCodes'), orderBy('createdAt', 'desc'), limit(100))),
-        ]);
+      const [
+        cloudStatus,
+        articlesSnap,
+        messagesSnap,
+        galleriesSnap,
+        notifsSnap,
+        promosSnap,
+        reviewsSnap,
+        commentsSnap,
+      ] = await Promise.all([
+        checkCloudinaryStatus(),
+        getDocs(query(collection(db, 'articles'), orderBy('createdAt', 'desc'), limit(50))),
+        getDocs(query(collection(db, 'messages'), orderBy('createdAt', 'desc'), limit(100))),
+        getDocs(
+          query(collection(db, 'clientGalleryCodes'), orderBy('createdAt', 'desc'), limit(100))
+        ),
+        getDocs(query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(100))),
+        getDocs(query(collection(db, 'promoCodes'), orderBy('createdAt', 'desc'), limit(100))),
+        getDocs(query(collection(db, 'clientReviews'), orderBy('createdAt', 'desc'), limit(100))),
+        getDocs(
+          query(collection(db, 'publicPhotoComments'), orderBy('createdAt', 'desc'), limit(100))
+        ),
+      ]);
       setCloudinaryConfigured(cloudStatus.configured);
       setAllArticles(
         articlesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ArticleItem, 'id'>) }))
@@ -133,6 +149,12 @@ export function AdminPage({
       );
       setPromoCodes(
         promosSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PromoCodeRecord, 'id'>) }))
+      );
+      setAllClientReviews(
+        reviewsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ClientReviewItem, 'id'>) }))
+      );
+      setPublicPhotoComments(
+        commentsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PhotoCommentItem, 'id'>) }))
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'admin-private');
@@ -281,11 +303,11 @@ export function AdminPage({
           },
         ]
       : []),
-    ...(testimonials.length === 0
+    ...(testimonials.length === 0 && allClientReviews.length === 0
       ? [
           {
             id: 'testimonials',
-            label: lang === 'fr' ? 'Témoignages clients (masqué tant que vide)' : 'Client testimonials (hidden while empty)',
+            label: lang === 'fr' ? 'Témoignages clients (en attente d’avis)' : 'Client testimonials (no reviews yet)',
             targetTab: 'testimonials' as AdminTab,
           },
         ]
@@ -416,6 +438,8 @@ export function AdminPage({
         <AdminTestimonialsTab
           lang={lang}
           testimonials={testimonials}
+          clientReviews={allClientReviews}
+          publicComments={publicPhotoComments}
           onRefresh={handleRefreshAll}
         />
       )}

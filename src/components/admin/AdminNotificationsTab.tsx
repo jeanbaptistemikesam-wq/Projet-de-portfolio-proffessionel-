@@ -1,8 +1,18 @@
 import { deleteDoc, doc, updateDoc, writeBatch } from 'firebase/firestore';
-import { Bell, CheckCheck, Download, Gift, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
+import {
+  Bell,
+  CheckCheck,
+  Download,
+  Gift,
+  MessageSquareHeart,
+  Star,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
-import type { AdminNotification, Language, PromoCodeRecord } from '../../types';
+import type { AdminNotification, Language, NotificationKind, PromoCodeRecord } from '../../types';
 
 interface Props {
   lang: Language;
@@ -20,7 +30,7 @@ function formatDate(ts?: { toDate?: () => Date } | null, lang: Language = 'fr'):
 }
 
 export function AdminNotificationsTab({ lang, notifications, promoCodes, onRefresh }: Props) {
-  const [filter, setFilter] = useState<'all' | 'photo_download' | 'consent_update' | 'promo_won'>('all');
+  const [filter, setFilter] = useState<'all' | NotificationKind>('all');
   const [busy, setBusy] = useState(false);
 
   const unread = notifications.filter((n) => !n.isRead);
@@ -91,6 +101,8 @@ export function AdminNotificationsTab({ lang, notifications, promoCodes, onRefre
               ['all', lang === 'fr' ? 'Tout' : 'All'],
               ['photo_download', lang === 'fr' ? 'Téléchargements' : 'Downloads'],
               ['consent_update', lang === 'fr' ? 'Consentements Oui/Non' : 'Consent Yes/No'],
+              ['client_review', lang === 'fr' ? 'Avis clients' : 'Client reviews'],
+              ['photo_comment', lang === 'fr' ? 'Commentaires photos' : 'Photo comments'],
               ['promo_won', lang === 'fr' ? 'Codes promo' : 'Promo codes'],
             ] as const).map(([key, label]) => (
               <button
@@ -145,6 +157,8 @@ export function AdminNotificationsTab({ lang, notifications, promoCodes, onRefre
                   <div className="w-8 h-8 rounded border border-[#235347] bg-[#0A0A0A] flex items-center justify-center shrink-0 text-[#8EB69B]">
                     {n.kind === 'photo_download' && <Download className="w-4 h-4" />}
                     {n.kind === 'promo_won' && <Gift className="w-4 h-4" />}
+                    {n.kind === 'client_review' && <Star className="w-4 h-4" />}
+                    {n.kind === 'photo_comment' && <MessageSquareHeart className="w-4 h-4" />}
                     {n.kind === 'consent_update' &&
                       (n.consentValue === 'no' ? (
                         <ThumbsDown className="w-4 h-4 text-red-300" />

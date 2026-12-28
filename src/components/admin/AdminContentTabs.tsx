@@ -6,8 +6,9 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Trash2, Upload } from 'lucide-react';
+import { Eye, EyeOff, Trash2, Upload } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { StarRatingDisplay } from '../EmojiCommentBox';
 import { destroyCloudinaryAsset, uploadSignedToCloudinary } from '../../lib/cloudinary';
 import { DEFAULT_EXPERIENCE, DEFAULT_SERVICES } from '../../lib/constants';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
@@ -21,9 +22,11 @@ import {
 } from '../../lib/validation';
 import type {
   ArticleItem,
+  ClientReviewItem,
   ExperienceItem,
   ExperienceKind,
   Language,
+  PhotoCommentItem,
   ServiceIconName,
   ServiceItem,
   TestimonialItem,
@@ -590,10 +593,14 @@ export function AdminExperienceTab({
 export function AdminTestimonialsTab({
   lang,
   testimonials,
+  clientReviews,
+  publicComments,
   onRefresh,
 }: {
   lang: Language;
   testimonials: TestimonialItem[];
+  clientReviews: ClientReviewItem[];
+  publicComments: PhotoCommentItem[];
   onRefresh: () => Promise<void>;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -653,8 +660,8 @@ export function AdminTestimonialsTab({
     <div className="space-y-8">
       <p className="text-sm text-[#8EB69B]">
         {lang === 'fr'
-          ? 'La section Témoignages reste masquée publiquement tant qu’elle est vide. Ajoutez ici vos premiers avis authentiques.'
-          : 'The Testimonials section stays hidden publicly until at least one verified quote is added.'}
+          ? 'La page Témoignages est ouverte au public : les clients peuvent y laisser une note d’appréciation et des commentaires avec émojis. Modérez leurs retours ci-dessous.'
+          : 'The Testimonials page is open to the public: clients can leave star ratings and emoji comments. Moderate submissions below.'}
       </p>
 
       <form
@@ -770,6 +777,104 @@ export function AdminTestimonialsTab({
             </div>
           ))
         )}
+      </div>
+
+      {/* Submitted client reviews moderation */}
+      <div className="space-y-3 border-t border-[#163832] pt-8">
+        <h3 className="font-display text-2xl font-semibold text-[#DAF1DE]">
+          {lang === 'fr'
+            ? `Avis déposés par les clients (${clientReviews.length})`
+            : `Client-submitted reviews (${clientReviews.length})`}
+        </h3>
+        <div className="divide-y divide-[#163832] border border-[#163832] rounded-md bg-[#051F20]">
+          {clientReviews.length === 0 ? (
+            <p className="p-5 text-sm text-[#8EB69B]">
+              {lang === 'fr' ? 'Aucun avis client soumis pour le moment.' : 'No client reviews submitted yet.'}
+            </p>
+          ) : (
+            clientReviews.map((r) => (
+              <div key={r.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-[#DAF1DE]">{r.authorName}</span>
+                    <StarRatingDisplay value={r.rating} size="xs" />
+                    {r.projectRef && <span className="text-xs text-[#8EB69B]">· {r.projectRef}</span>}
+                    {!r.approved && (
+                      <span className="px-2 py-0.5 rounded bg-amber-950/60 border border-amber-400/40 text-amber-200 text-[10px]">
+                        {lang === 'fr' ? 'Masqué' : 'Hidden'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[#DAF1DE]/85 whitespace-pre-wrap break-words">{r.comment}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await updateDoc(doc(db, 'clientReviews', r.id), { approved: !r.approved });
+                      await onRefresh();
+                    }}
+                    title={r.approved ? (lang === 'fr' ? 'Masquer' : 'Hide') : lang === 'fr' ? 'Afficher' : 'Show'}
+                    className="p-1.5 rounded border border-[#235347] text-[#DAF1DE] hover:bg-[#0B2B26] cursor-pointer"
+                  >
+                    {r.approved ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteDoc(doc(db, 'clientReviews', r.id));
+                      await onRefresh();
+                    }}
+                    aria-label={lang === 'fr' ? 'Supprimer' : 'Delete'}
+                    className="p-1.5 text-red-300 hover:bg-red-950/40 rounded cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Public photo comments moderation */}
+      <div className="space-y-3 border-t border-[#163832] pt-8">
+        <h3 className="font-display text-2xl font-semibold text-[#DAF1DE]">
+          {lang === 'fr'
+            ? `Commentaires sur les photos publiées (${publicComments.length})`
+            : `Comments on published photos (${publicComments.length})`}
+        </h3>
+        <div className="divide-y divide-[#163832] border border-[#163832] rounded-md bg-[#051F20]">
+          {publicComments.length === 0 ? (
+            <p className="p-5 text-sm text-[#8EB69B]">
+              {lang === 'fr' ? 'Aucun commentaire sur les photos publiques.' : 'No comments on public photos yet.'}
+            </p>
+          ) : (
+            publicComments.map((c) => (
+              <div key={c.id} className="p-4 flex items-start justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-[#DAF1DE]">{c.authorName}</span>
+                    {c.rating > 0 && <StarRatingDisplay value={c.rating} size="xs" />}
+                    <span className="text-[11px] font-mono text-[#8EB69B]/80">#{c.photoId}</span>
+                  </div>
+                  <p className="text-xs text-[#DAF1DE]/85 whitespace-pre-wrap break-words">{c.comment}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteDoc(doc(db, 'publicPhotoComments', c.id));
+                    await onRefresh();
+                  }}
+                  aria-label={lang === 'fr' ? 'Supprimer' : 'Delete'}
+                  className="p-1.5 text-red-300 hover:bg-red-950/40 rounded cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </div>
   );

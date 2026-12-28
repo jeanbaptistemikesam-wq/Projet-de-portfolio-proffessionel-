@@ -22,7 +22,7 @@ import {
   IDENTITY,
   OFFICIAL_PORTRAIT_URL,
 } from './lib/constants';
-import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
+import { auth, db, handleFirestoreError, isAuthorizedAdmin, OperationType } from './lib/firebase';
 import { UI_TEXT } from './lib/i18n';
 import { AboutPage } from './pages/AboutPage';
 import { AdminPage } from './pages/AdminPage';
@@ -37,6 +37,7 @@ import { TestimonialsPage } from './pages/TestimonialsPage';
 import type {
   AppSettings,
   ArticleItem,
+  ClientReviewItem,
   ExperienceItem,
   Language,
   PageRoute,
@@ -92,6 +93,7 @@ export default function App() {
   const [firestoreServices, setFirestoreServices] = useState<ServiceItem[]>([]);
   const [firestoreExperience, setFirestoreExperience] = useState<ExperienceItem[]>([]);
   const [testimonials, setTestimonials] = useState<TestimonialItem[]>([]);
+  const [clientReviews, setClientReviews] = useState<ClientReviewItem[]>([]);
   const [publishedArticles, setPublishedArticles] = useState<ArticleItem[]>([]);
 
   const [lightboxState, setLightboxState] = useState<{
@@ -127,8 +129,9 @@ export default function App() {
     [profile]
   );
 
-  const showTestimonials = testimonials.length > 0;
+  const showTestimonials = true;
   const showBlog = publishedArticles.length > 0;
+  const adminUser = isAuthorizedAdmin(user);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
@@ -139,18 +142,29 @@ export default function App() {
   }, []);
 
   const loadPublicData = useCallback(async () => {
-    const [profileRes, settingsRes, photosRes, servicesRes, expRes, testimonialsRes, articlesRes] =
-      await Promise.allSettled([
-        getDoc(doc(db, 'siteProfile', 'main')),
-        getDoc(doc(db, 'appSettings', 'main')),
-        getDocs(query(collection(db, 'photos'), orderBy('sortOrder', 'asc'), limit(100))),
-        getDocs(query(collection(db, 'services'), orderBy('sortOrder', 'asc'), limit(30))),
-        getDocs(query(collection(db, 'experience'), orderBy('sortOrder', 'asc'), limit(50))),
-        getDocs(query(collection(db, 'testimonials'), orderBy('createdAt', 'desc'), limit(50))),
-        getDocs(
-          query(collection(db, 'articles'), where('published', '==', true), limit(50))
-        ),
-      ]);
+    const [
+      profileRes,
+      settingsRes,
+      photosRes,
+      servicesRes,
+      expRes,
+      testimonialsRes,
+      reviewsRes,
+      articlesRes,
+    ] = await Promise.allSettled([
+      getDoc(doc(db, 'siteProfile', 'main')),
+      getDoc(doc(db, 'appSettings', 'main')),
+      getDocs(query(collection(db, 'photos'), orderBy('sortOrder', 'asc'), limit(100))),
+      getDocs(query(collection(db, 'services'), orderBy('sortOrder', 'asc'), limit(30))),
+      getDocs(query(collection(db, 'experience'), orderBy('sortOrder', 'asc'), limit(50))),
+      getDocs(query(collection(db, 'testimonials'), orderBy('createdAt', 'desc'), limit(50))),
+      getDocs(
+        query(collection(db, 'clientReviews'), where('approved', '==', true), limit(50))
+      ),
+      getDocs(
+        query(collection(db, 'articles'), where('published', '==', true), limit(50))
+      ),
+    ]);
 
     if (profileRes.status === 'fulfilled' && profileRes.value.exists()) {
       setProfile(profileRes.value.data() as SiteProfile);
@@ -196,6 +210,16 @@ export default function App() {
           ...(d.data() as Omit<TestimonialItem, 'id'>),
         }))
       );
+    }
+
+    if (reviewsRes.status === 'fulfilled') {
+      const sortedReviews = reviewsRes.value.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ClientReviewItem, 'id'>),
+        }))
+        .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+      setClientReviews(sortedReviews);
     }
 
     if (articlesRes.status === 'fulfilled') {
@@ -284,7 +308,7 @@ export default function App() {
           onToggleLang={handleToggleLang}
           showTestimonials={showTestimonials}
           showBlog={showBlog}
-          showClientSpace={appSettings.clientSpaceEnabled}
+          showClientSpace={appSettings.clientSpaceEnabled || adminUser}
         />
 
         <main id="main-content" className="flex-1 w-full">
@@ -295,6 +319,7 @@ export default function App() {
               services={services}
               photos={effectivePhotos}
               testimonials={testimonials}
+              clientReviews={clientReviews}
               articles={publishedArticles}
               settings={appSettings}
               onUsePromoCode={(code) => {
@@ -329,7 +354,13 @@ export default function App() {
           )}
 
           {activeRoute === 'testimonials' && showTestimonials && (
-            <TestimonialsPage lang={lang} testimonials={testimonials} />
+            <TestimonialsPage
+              lang={lang}
+              testimonials={testimonials}
+              clientReviews={clientReviews}
+              isAdmin={adminUser}
+              onRefresh={loadPublicData}
+            />
           )}
 
           {activeRoute === 'blog' && showBlog && (
@@ -342,7 +373,7 @@ export default function App() {
           )}
 
           {activeRoute === 'client' && (
-            <ClientSpacePage lang={lang} settings={appSettings} />
+            <ClientSpacePage lang={lang} settings={appSettings} isAdmin={adminUser} />
           )}
 
           {activeRoute === 'contact' && (
@@ -378,7 +409,7 @@ export default function App() {
           onNavigate={(r) => handleNavigate(r)}
           showTestimonials={showTestimonials}
           showBlog={showBlog}
-          showClientSpace={appSettings.clientSpaceEnabled}
+          showClientSpace={appSettings.clientSpaceEnabled || adminUser}
         />
 
         {lightboxState && (
@@ -386,6 +417,7 @@ export default function App() {
             photos={lightboxState.items}
             index={lightboxState.index}
             lang={lang}
+            isAdmin={adminUser}
             onClose={() => setLightboxState(null)}
             onChangeIndex={(nextIndex) =>
               setLightboxState((prev) => (prev ? { ...prev, index: nextIndex } : null))

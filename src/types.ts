@@ -18,7 +18,12 @@ export type PhotoCategory = 'interior' | 'exterior' | 'editorial' | 'fashion' | 
 export type ServiceIconName = 'heart' | 'user' | 'sparkles' | 'package' | 'calendar' | 'video' | 'camera' | 'idcard';
 export type ExperienceKind = 'experience' | 'milestone' | 'education';
 export type PublicConsent = 'pending' | 'yes' | 'no';
-export type NotificationKind = 'photo_download' | 'consent_update' | 'promo_won';
+export type NotificationKind =
+  | 'photo_download'
+  | 'consent_update'
+  | 'promo_won'
+  | 'photo_comment'
+  | 'client_review';
 
 export interface SiteProfile {
   portraitUrl: string;
@@ -198,5 +203,25 @@ export interface AdminNotification {
   detail: string;
   consentValue: '' | PublicConsent;
   isRead: boolean;
+  createdAt?: Timestamp | null;
+}
+
+export interface ClientReviewItem {
+  id: string;
+  authorName: string;
+  projectRef: string;
+  rating: number;
+  comment: string;
+  language: Language;
+  approved: boolean;
+  createdAt?: Timestamp | null;
+}
+
+export interface PhotoCommentItem {
+  id: string;
+  photoId: string;
+  authorName: string;
+  rating: number;
+  comment: string;
   createdAt?: Timestamp | null;
 }
