@@ -1,0 +1,395 @@
+import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import { ArrowRight, LogOut, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AdminArticlesTab,
+  AdminExperienceTab,
+  AdminServicesTab,
+  AdminTestimonialsTab,
+} from '../components/admin/AdminContentTabs';
+import { AdminPhotosTab } from '../components/admin/AdminPhotosTab';
+import {
+  AdminMessagesTab,
+  AdminProfileTab,
+} from '../components/admin/AdminProfileAndMessagesTabs';
+import { checkCloudinaryStatus } from '../lib/cloudinary';
+import { PHOTO_CATEGORIES } from '../lib/constants';
+import {
+  ADMIN_EMAIL,
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  isAuthorizedAdmin,
+  OperationType,
+} from '../lib/firebase';
+import { CATEGORY_LABELS, UI_TEXT } from '../lib/i18n';
+import type {
+  ArticleItem,
+  ContactMessage,
+  ExperienceItem,
+  Language,
+  PhotoItem,
+  ServiceItem,
+  SiteProfile,
+  TestimonialItem,
+} from '../types';
+
+type AdminTab = 'photos' | 'services' | 'experience' | 'testimonials' | 'articles' | 'profile' | 'messages';
+
+interface Props {
+  lang: Language;
+  user: User | null;
+  authReady: boolean;
+  profile: SiteProfile | null;
+  photos: PhotoItem[];
+  photosFromFirestore: boolean;
+  services: ServiceItem[];
+  servicesFromFirestore: boolean;
+  experience: ExperienceItem[];
+  experienceFromFirestore: boolean;
+  testimonials: TestimonialItem[];
+  onRefreshPublic: () => Promise<void>;
+}
+
+export function AdminPage({
+  lang,
+  user,
+  authReady,
+  profile,
+  photos,
+  photosFromFirestore,
+  services,
+  servicesFromFirestore,
+  experience,
+  experienceFromFirestore,
+  testimonials,
+  onRefreshPublic,
+}: Props) {
+  const t = UI_TEXT[lang].admin;
+  const [tab, setTab] = useState<AdminTab>('photos');
+  const [authError, setAuthError] = useState('');
+  const [cloudinaryConfigured, setCloudinaryConfigured] = useState(false);
+  const [allArticles, setAllArticles] = useState<ArticleItem[]>([]);
+  const [messages, setMessages] = useState<ContactMessage[]>([]);
+
+  const authorized = isAuthorizedAdmin(user);
+
+  const loadAdminPrivateData = useCallback(async () => {
+    if (!authorized) return;
+    try {
+      const [cloudStatus, articlesSnap, messagesSnap] = await Promise.all([
+        checkCloudinaryStatus(),
+        getDocs(query(collection(db, 'articles'), orderBy('createdAt', 'desc'), limit(50))),
+        getDocs(query(collection(db, 'messages'), orderBy('createdAt', 'desc'), limit(100))),
+      ]);
+      setCloudinaryConfigured(cloudStatus.configured);
+      setAllArticles(
+        articlesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ArticleItem, 'id'>) }))
+      );
+      setMessages(
+        messagesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContactMessage, 'id'>) }))
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'articles|messages');
+    }
+  }, [authorized]);
+
+  useEffect(() => {
+    if (authorized) {
+      void loadAdminPrivateData();
+    }
+  }, [authorized, loadAdminPrivateData]);
+
+  const handleRefreshAll = async () => {
+    await Promise.all([onRefreshPublic(), loadAdminPrivateData()]);
+  };
+
+  const handleSignIn = async () => {
+    setAuthError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : lang === 'fr' ? 'Connexion impossible.' : 'Sign-in failed.'
+      );
+    }
+  };
+
+  if (!authReady) {
+    return (
+      <section className="max-w-[1280px] mx-auto px-5 md:px-10 py-24 text-sm text-[#8EB69B]">
+        {lang === 'fr' ? 'Vérification de la session...' : 'Checking session...'}
+      </section>
+    );
+  }
+
+  if (!user) {
+    return (
+      <section className="max-w-lg mx-auto px-5 py-24 space-y-6">
+        <div className="p-8 md:p-10 rounded-md bg-[#051F20] border border-[#163832] space-y-6">
+          <div className="w-11 h-11 rounded border border-[#235347] bg-[#0B2B26] flex items-center justify-center text-[#8EB69B]">
+            <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-4xl font-semibold text-[#DAF1DE]">{t.title}</h1>
+            <p className="text-sm text-[#8EB69B] leading-relaxed">{t.subtitle}</p>
+            <p className="text-xs text-[#8EB69B]/80">
+              {lang === 'fr' ? 'Compte autorisé :' : 'Authorized account:'} {ADMIN_EMAIL}
+            </p>
+          </div>
+          {authError && (
+            <p role="alert" className="text-xs text-red-300">
+              {authError}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleSignIn()}
+            className="min-h-[44px] w-full px-5 py-3 text-sm font-medium bg-[#DAF1DE] text-[#0A0A0A] hover:bg-[#8EB69B] rounded transition-colors cursor-pointer"
+          >
+            {t.signInButton}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!authorized) {
+    return (
+      <section className="max-w-lg mx-auto px-5 py-24">
+        <div className="p-8 rounded-md bg-[#051F20] border border-red-400/40 space-y-5">
+          <h1 className="font-display text-3xl font-semibold text-[#DAF1DE]">
+            {t.unauthorizedTitle}
+          </h1>
+          <p className="text-sm text-[#DAF1DE]/80 leading-relaxed">{t.unauthorizedBody}</p>
+          <p className="text-xs text-[#8EB69B]">{user.email}</p>
+          <button
+            type="button"
+            onClick={() => void signOut(auth)}
+            className="min-h-[42px] px-4 py-2 text-sm font-medium border border-[#235347] text-[#DAF1DE] hover:bg-[#0B2B26] rounded cursor-pointer inline-flex items-center gap-2"
+          >
+            <LogOut className="w-4 h-4" />
+            {t.signOut}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const unreadCount = messages.filter((m) => !m.isRead).length;
+  const tabKeys: AdminTab[] = [
+    'photos',
+    'services',
+    'experience',
+    'testimonials',
+    'articles',
+    'profile',
+    'messages',
+  ];
+
+  const emptyCategories = PHOTO_CATEGORIES.filter(
+    (cat) => !photos.some((p) => p.category === cat)
+  );
+  const missingItems: { id: string; label: string; targetTab: AdminTab }[] = [
+    ...(!profile?.portraitUrl
+      ? [
+          {
+            id: 'portrait',
+            label: lang === 'fr' ? 'Portrait officiel (Accueil)' : 'Official portrait (Home)',
+            targetTab: 'profile' as AdminTab,
+          },
+        ]
+      : []),
+    ...(!profile?.cvUrl
+      ? [
+          {
+            id: 'cv',
+            label: lang === 'fr' ? 'CV téléchargeable (PDF)' : 'Downloadable CV (PDF)',
+            targetTab: 'profile' as AdminTab,
+          },
+        ]
+      : []),
+    ...(emptyCategories.length > 0
+      ? [
+          {
+            id: 'photos',
+            label:
+              lang === 'fr'
+                ? `Photos manquantes : ${emptyCategories.map((c) => CATEGORY_LABELS[c].fr).join(', ')}`
+                : `Missing photos: ${emptyCategories.map((c) => CATEGORY_LABELS[c].en).join(', ')}`,
+            targetTab: 'photos' as AdminTab,
+          },
+        ]
+      : []),
+    ...(!experience.some((e) => e.kind === 'education')
+      ? [
+          {
+            id: 'education',
+            label: lang === 'fr' ? 'Formations et diplômes (optionnel)' : 'Education & diplomas (optional)',
+            targetTab: 'experience' as AdminTab,
+          },
+        ]
+      : []),
+    ...(testimonials.length === 0
+      ? [
+          {
+            id: 'testimonials',
+            label: lang === 'fr' ? 'Témoignages clients (masqué tant que vide)' : 'Client testimonials (hidden while empty)',
+            targetTab: 'testimonials' as AdminTab,
+          },
+        ]
+      : []),
+    ...(!allArticles.some((a) => a.published)
+      ? [
+          {
+            id: 'articles',
+            label: lang === 'fr' ? 'Articles de blog (masqué tant que vide)' : 'Blog articles (hidden while empty)',
+            targetTab: 'articles' as AdminTab,
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <section className="max-w-[1280px] mx-auto px-5 md:px-10 py-12 md:py-16 space-y-10">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#163832] pb-6">
+        <div className="space-y-1.5">
+          <h1 className="font-display text-4xl md:text-5xl font-bold text-[#DAF1DE]">{t.title}</h1>
+          <p className="text-xs text-[#8EB69B]">{user.email}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void signOut(auth)}
+          className="min-h-[40px] px-4 py-2 text-xs font-medium border border-[#235347] text-[#DAF1DE] hover:bg-[#0B2B26] rounded inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+          {t.signOut}
+        </button>
+      </div>
+
+      {/* Cloudinary readiness notice */}
+      <div
+        className={`p-4 rounded-md border text-xs leading-relaxed ${
+          cloudinaryConfigured
+            ? 'border-[#235347] bg-[#051F20] text-[#8EB69B]'
+            : 'border-amber-500/35 bg-amber-950/20 text-amber-200'
+        }`}
+      >
+        {cloudinaryConfigured ? t.cloudinaryReady : t.cloudinaryMissing}
+      </div>
+
+      {/* Missing info quick-add checklist */}
+      {missingItems.length > 0 && (
+        <div className="p-5 md:p-6 rounded-md bg-[#051F20] border border-[#163832] space-y-4">
+          <div className="space-y-1">
+            <h2 className="font-display text-2xl font-semibold text-[#DAF1DE]">
+              {lang === 'fr' ? 'Informations à compléter manuellement' : 'Missing details to add manually'}
+            </h2>
+            <p className="text-xs text-[#8EB69B]">
+              {lang === 'fr'
+                ? 'Cliquez sur un élément pour ouvrir directement le formulaire correspondant (upload Cloudinary ou URL HTTPS manuelle).'
+                : 'Click any item to jump straight to its form (Cloudinary upload or manual HTTPS URL).'}
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {missingItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.targetTab)}
+                className="min-h-[42px] px-3.5 py-2 rounded border border-[#163832] bg-[#0A0A0A]/60 hover:border-[#235347] hover:bg-[#0B2B26] text-left text-xs text-[#DAF1DE] flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <span className="truncate">{item.label}</span>
+                <ArrowRight className="w-3.5 h-3.5 text-[#8EB69B] shrink-0" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Admin Tabs */}
+      <div className="flex flex-wrap gap-1 p-1 rounded-md bg-[#051F20] border border-[#163832]">
+        {tabKeys.map((key) => {
+          const active = tab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`min-h-[40px] px-4 py-2 text-sm font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                active
+                  ? 'bg-[#235347] text-[#DAF1DE]'
+                  : 'text-[#8EB69B] hover:text-[#DAF1DE] hover:bg-[#0B2B26]'
+              }`}
+            >
+              {t.tabs[key]}
+              {key === 'messages' && unreadCount > 0 && (
+                <span className="ml-1.5 text-xs tabular-nums">({unreadCount})</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === 'photos' && (
+        <AdminPhotosTab
+          lang={lang}
+          photos={photos}
+          isFromFirestore={photosFromFirestore}
+          cloudinaryConfigured={cloudinaryConfigured}
+          onRefresh={handleRefreshAll}
+        />
+      )}
+      {tab === 'services' && (
+        <AdminServicesTab
+          lang={lang}
+          services={services}
+          isFromFirestore={servicesFromFirestore}
+          onRefresh={handleRefreshAll}
+        />
+      )}
+      {tab === 'experience' && (
+        <AdminExperienceTab
+          lang={lang}
+          items={experience}
+          isFromFirestore={experienceFromFirestore}
+          onRefresh={handleRefreshAll}
+        />
+      )}
+      {tab === 'testimonials' && (
+        <AdminTestimonialsTab
+          lang={lang}
+          testimonials={testimonials}
+          onRefresh={handleRefreshAll}
+        />
+      )}
+      {tab === 'articles' && (
+        <AdminArticlesTab
+          lang={lang}
+          articles={allArticles}
+          cloudinaryConfigured={cloudinaryConfigured}
+          onRefresh={handleRefreshAll}
+        />
+      )}
+      {tab === 'profile' && (
+        <AdminProfileTab
+          lang={lang}
+          profile={profile}
+          cloudinaryConfigured={cloudinaryConfigured}
+          onRefresh={handleRefreshAll}
+        />
+      )}
+      {tab === 'messages' && (
+        <AdminMessagesTab
+          lang={lang}
+          messages={messages}
+          onRefresh={handleRefreshAll}
+        />
+      )}
+    </section>
+  );
+}

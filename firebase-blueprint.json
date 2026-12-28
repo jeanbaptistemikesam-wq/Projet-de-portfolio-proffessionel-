@@ -1,0 +1,168 @@
+{
+  "entities": {
+    "SiteProfile": {
+      "title": "SiteProfile",
+      "description": "Public profile metadata including optional portrait photo, CV PDF link, and bilingual bio overrides.",
+      "type": "object",
+      "properties": {
+        "portraitUrl": { "type": "string", "maxLength": 500, "description": "Optional Cloudinary HTTPS URL for the hero portrait." },
+        "portraitPublicId": { "type": "string", "maxLength": 200, "description": "Cloudinary public_id for the hero portrait." },
+        "cvUrl": { "type": "string", "maxLength": 500, "description": "Optional Cloudinary HTTPS URL for the downloadable CV PDF." },
+        "cvPublicId": { "type": "string", "maxLength": 200, "description": "Cloudinary public_id for the CV PDF." },
+        "cvFileName": { "type": "string", "maxLength": 160, "description": "Display filename for the CV download." },
+        "bioFr": { "type": "string", "maxLength": 1500, "description": "French biography override." },
+        "bioEn": { "type": "string", "maxLength": 1500, "description": "English biography override." },
+        "availabilityFr": { "type": "string", "maxLength": 200, "description": "Optional French availability statement." },
+        "availabilityEn": { "type": "string", "maxLength": 200, "description": "Optional English availability statement." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["portraitUrl", "portraitPublicId", "cvUrl", "cvPublicId", "cvFileName", "bioFr", "bioEn", "availabilityFr", "availabilityEn", "updatedAt"]
+    },
+    "Photo": {
+      "title": "Photo",
+      "description": "Portfolio photograph hosted on Cloudinary with bilingual metadata.",
+      "type": "object",
+      "properties": {
+        "titleFr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["interior", "exterior", "editorial", "fashion", "professional"] },
+        "descriptionFr": { "type": "string", "maxLength": 500 },
+        "descriptionEn": { "type": "string", "maxLength": 500 },
+        "locationFr": { "type": "string", "maxLength": 120 },
+        "locationEn": { "type": "string", "maxLength": 120 },
+        "year": { "type": "string", "maxLength": 10 },
+        "imageUrl": { "type": "string", "minLength": 8, "maxLength": 500, "pattern": "^https://.*$" },
+        "publicId": { "type": "string", "maxLength": 200 },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "cameraMeta": { "type": "string", "maxLength": 120 },
+        "featured": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleFr", "titleEn", "category", "descriptionFr", "descriptionEn", "locationFr", "locationEn", "year", "imageUrl", "publicId", "width", "height", "cameraMeta", "featured", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Service": {
+      "title": "Service",
+      "description": "Photography or video service offering without invented pricing.",
+      "type": "object",
+      "properties": {
+        "icon": { "type": "string", "enum": ["heart", "user", "sparkles", "package", "calendar", "video", "camera", "idcard"] },
+        "titleFr": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "descriptionFr": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "descriptionEn": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "deliverablesFr": { "type": "string", "maxLength": 300 },
+        "deliverablesEn": { "type": "string", "maxLength": 300 },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["icon", "titleFr", "titleEn", "descriptionFr", "descriptionEn", "deliverablesFr", "deliverablesEn", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Experience": {
+      "title": "Experience",
+      "description": "Career milestone, experience, or education entry in both languages.",
+      "type": "object",
+      "properties": {
+        "periodFr": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "periodEn": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "titleFr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "organizationFr": { "type": "string", "maxLength": 120 },
+        "organizationEn": { "type": "string", "maxLength": 120 },
+        "descriptionFr": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "descriptionEn": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "kind": { "type": "string", "enum": ["experience", "milestone", "education"] },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["periodFr", "periodEn", "titleFr", "titleEn", "organizationFr", "organizationEn", "descriptionFr", "descriptionEn", "kind", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Testimonial": {
+      "title": "Testimonial",
+      "description": "Client testimonial shown publicly only when at least one exists.",
+      "type": "object",
+      "properties": {
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "roleFr": { "type": "string", "maxLength": 100 },
+        "roleEn": { "type": "string", "maxLength": 100 },
+        "quoteFr": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "quoteEn": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "projectRef": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorName", "roleFr", "roleEn", "quoteFr", "quoteEn", "projectRef", "createdAt", "updatedAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "Bilingual blog article; drafts are private to the admin.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-z0-9-]+$" },
+        "titleFr": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "excerptFr": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "excerptEn": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "contentFr": { "type": "string", "minLength": 1, "maxLength": 15000 },
+        "contentEn": { "type": "string", "minLength": 1, "maxLength": 15000 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "coverPublicId": { "type": "string", "maxLength": 200 },
+        "published": { "type": "boolean" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "titleFr", "titleEn", "excerptFr", "excerptEn", "contentFr", "contentEn", "coverUrl", "coverPublicId", "published", "publishedAt", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Contact inquiry submitted by visitors; PII strictly restricted to admin reads.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "serviceName": { "type": "string", "maxLength": 100 },
+        "body": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "language": { "type": "string", "enum": ["fr", "en"] },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "serviceName", "body", "language", "isRead", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/siteProfile/{profileId}": {
+      "schema": { "$ref": "#/entities/SiteProfile" },
+      "description": "Single public site profile document at /siteProfile/main."
+    },
+    "/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/Photo" },
+      "description": "Portfolio gallery photographs hosted on Cloudinary."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Bilingual photography and video services."
+    },
+    "/experience/{itemId}": {
+      "schema": { "$ref": "#/entities/Experience" },
+      "description": "Career timeline entries in French and English."
+    },
+    "/testimonials/{testimonialId}": {
+      "schema": { "$ref": "#/entities/Testimonial" },
+      "description": "Client testimonials."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "Bilingual blog articles."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Contact form messages (PII restricted to single admin)."
+    }
+  }
+}

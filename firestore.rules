@@ -1,0 +1,320 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Helpers
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'jeanbaptistemikesam@gmail.com';
+    }
+
+    function isSafeOptionalHttpsUrl(val, maxLen) {
+      return val is string && val.size() <= maxLen
+        && (val == '' || val.matches('^https://.*$') || (val.matches('^/assets/[a-zA-Z0-9_\\-/.]+$') && !val.matches('.*\\.\\..*')));
+    }
+
+    function isSafeRequiredHttpsUrl(val, maxLen) {
+      return val is string && val.size() >= 8 && val.size() <= maxLen
+        && (val.matches('^https://.*$') || (val.matches('^/assets/[a-zA-Z0-9_\\-/.]+$') && !val.matches('.*\\.\\..*')));
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 5 && val.size() <= 160 && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints (no existing()/diff() inside)
+    // ---------------------------------------------------------
+    function isValidSiteProfile(data) {
+      return data.keys().hasAll([
+          'portraitUrl', 'portraitPublicId', 'cvUrl', 'cvPublicId',
+          'cvFileName', 'bioFr', 'bioEn', 'availabilityFr', 'availabilityEn', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'portraitUrl', 'portraitPublicId', 'cvUrl', 'cvPublicId',
+          'cvFileName', 'bioFr', 'bioEn', 'availabilityFr', 'availabilityEn', 'updatedAt'
+        ])
+        && isSafeOptionalHttpsUrl(data.portraitUrl, 500)
+        && data.portraitPublicId is string && data.portraitPublicId.size() <= 200
+        && isSafeOptionalHttpsUrl(data.cvUrl, 500)
+        && data.cvPublicId is string && data.cvPublicId.size() <= 200
+        && data.cvFileName is string && data.cvFileName.size() <= 160
+        && data.bioFr is string && data.bioFr.size() <= 1500
+        && data.bioEn is string && data.bioEn.size() <= 1500
+        && data.availabilityFr is string && data.availabilityFr.size() <= 200
+        && data.availabilityEn is string && data.availabilityEn.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhoto(data) {
+      return data.keys().hasAll([
+          'titleFr', 'titleEn', 'category', 'descriptionFr', 'descriptionEn',
+          'locationFr', 'locationEn', 'year', 'imageUrl', 'publicId',
+          'width', 'height', 'cameraMeta', 'featured', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'titleFr', 'titleEn', 'category', 'descriptionFr', 'descriptionEn',
+          'locationFr', 'locationEn', 'year', 'imageUrl', 'publicId',
+          'width', 'height', 'cameraMeta', 'featured', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.titleFr is string && data.titleFr.size() >= 1 && data.titleFr.size() <= 120
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120
+        && data.category in ['interior', 'exterior', 'editorial', 'fashion', 'professional']
+        && data.descriptionFr is string && data.descriptionFr.size() <= 500
+        && data.descriptionEn is string && data.descriptionEn.size() <= 500
+        && data.locationFr is string && data.locationFr.size() <= 120
+        && data.locationEn is string && data.locationEn.size() <= 120
+        && data.year is string && data.year.size() <= 10
+        && isSafeRequiredHttpsUrl(data.imageUrl, 500)
+        && data.publicId is string && data.publicId.size() <= 200
+        && data.width is int && data.width >= 0 && data.width <= 25000
+        && data.height is int && data.height >= 0 && data.height <= 25000
+        && data.cameraMeta is string && data.cameraMeta.size() <= 120
+        && data.featured is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll([
+          'icon', 'titleFr', 'titleEn', 'descriptionFr', 'descriptionEn',
+          'deliverablesFr', 'deliverablesEn', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'icon', 'titleFr', 'titleEn', 'descriptionFr', 'descriptionEn',
+          'deliverablesFr', 'deliverablesEn', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.icon in ['heart', 'user', 'sparkles', 'package', 'calendar', 'video', 'camera', 'idcard']
+        && data.titleFr is string && data.titleFr.size() >= 1 && data.titleFr.size() <= 100
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 100
+        && data.descriptionFr is string && data.descriptionFr.size() >= 1 && data.descriptionFr.size() <= 400
+        && data.descriptionEn is string && data.descriptionEn.size() >= 1 && data.descriptionEn.size() <= 400
+        && data.deliverablesFr is string && data.deliverablesFr.size() <= 300
+        && data.deliverablesEn is string && data.deliverablesEn.size() <= 300
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExperience(data) {
+      return data.keys().hasAll([
+          'periodFr', 'periodEn', 'titleFr', 'titleEn', 'organizationFr',
+          'organizationEn', 'descriptionFr', 'descriptionEn', 'kind', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'periodFr', 'periodEn', 'titleFr', 'titleEn', 'organizationFr',
+          'organizationEn', 'descriptionFr', 'descriptionEn', 'kind', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ])
+        && data.periodFr is string && data.periodFr.size() >= 1 && data.periodFr.size() <= 60
+        && data.periodEn is string && data.periodEn.size() >= 1 && data.periodEn.size() <= 60
+        && data.titleFr is string && data.titleFr.size() >= 1 && data.titleFr.size() <= 120
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120
+        && data.organizationFr is string && data.organizationFr.size() <= 120
+        && data.organizationEn is string && data.organizationEn.size() <= 120
+        && data.descriptionFr is string && data.descriptionFr.size() >= 1 && data.descriptionFr.size() <= 600
+        && data.descriptionEn is string && data.descriptionEn.size() >= 1 && data.descriptionEn.size() <= 600
+        && data.kind in ['experience', 'milestone', 'education']
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTestimonial(data) {
+      return data.keys().hasAll([
+          'authorName', 'roleFr', 'roleEn', 'quoteFr', 'quoteEn', 'projectRef',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorName', 'roleFr', 'roleEn', 'quoteFr', 'quoteEn', 'projectRef',
+          'createdAt', 'updatedAt'
+        ])
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.roleFr is string && data.roleFr.size() <= 100
+        && data.roleEn is string && data.roleEn.size() <= 100
+        && data.quoteFr is string && data.quoteFr.size() >= 1 && data.quoteFr.size() <= 800
+        && data.quoteEn is string && data.quoteEn.size() >= 1 && data.quoteEn.size() <= 800
+        && data.projectRef is string && data.projectRef.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArticle(data) {
+      return data.keys().hasAll([
+          'slug', 'titleFr', 'titleEn', 'excerptFr', 'excerptEn',
+          'contentFr', 'contentEn', 'coverUrl', 'coverPublicId',
+          'published', 'publishedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'titleFr', 'titleEn', 'excerptFr', 'excerptEn',
+          'contentFr', 'contentEn', 'coverUrl', 'coverPublicId',
+          'published', 'publishedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 120 && data.slug.matches('^[a-z0-9-]+$')
+        && data.titleFr is string && data.titleFr.size() >= 1 && data.titleFr.size() <= 160
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160
+        && data.excerptFr is string && data.excerptFr.size() >= 1 && data.excerptFr.size() <= 400
+        && data.excerptEn is string && data.excerptEn.size() >= 1 && data.excerptEn.size() <= 400
+        && data.contentFr is string && data.contentFr.size() >= 1 && data.contentFr.size() <= 15000
+        && data.contentEn is string && data.contentEn.size() >= 1 && data.contentEn.size() <= 15000
+        && isSafeOptionalHttpsUrl(data.coverUrl, 500)
+        && data.coverPublicId is string && data.coverPublicId.size() <= 200
+        && data.published is bool
+        && data.publishedAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll([
+          'name', 'email', 'subject', 'serviceName', 'body', 'language', 'isRead', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'email', 'subject', 'serviceName', 'body', 'language', 'isRead', 'createdAt'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidEmail(data.email)
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 160
+        && data.serviceName is string && data.serviceName.size() <= 100
+        && data.body is string && data.body.size() >= 10 && data.body.size() <= 3000
+        && data.language in ['fr', 'en']
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------
+
+    match /siteProfile/{profileId} {
+      allow get: if isValidId(profileId);
+      allow list: if false;
+      allow create: if isAdmin() && profileId == 'main' && isValidSiteProfile(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && profileId == 'main' && isValidSiteProfile(incoming()) && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'portraitUrl', 'portraitPublicId', 'cvUrl', 'cvPublicId',
+          'cvFileName', 'bioFr', 'bioEn', 'availabilityFr', 'availabilityEn', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /photos/{photoId} {
+      allow get: if isValidId(photoId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(photoId) && isValidPhoto(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(photoId) && isValidPhoto(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleFr', 'titleEn', 'category', 'descriptionFr', 'descriptionEn',
+          'locationFr', 'locationEn', 'year', 'imageUrl', 'publicId',
+          'width', 'height', 'cameraMeta', 'featured', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(photoId);
+    }
+
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(serviceId) && isValidService(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(serviceId) && isValidService(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'icon', 'titleFr', 'titleEn', 'descriptionFr', 'descriptionEn',
+          'deliverablesFr', 'deliverablesEn', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    match /experience/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(itemId) && isValidExperience(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(itemId) && isValidExperience(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'periodFr', 'periodEn', 'titleFr', 'titleEn', 'organizationFr',
+          'organizationEn', 'descriptionFr', 'descriptionEn', 'kind', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    match /testimonials/{testimonialId} {
+      allow get: if isValidId(testimonialId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(testimonialId) && isValidTestimonial(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(testimonialId) && isValidTestimonial(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'authorName', 'roleFr', 'roleEn', 'quoteFr', 'quoteEn', 'projectRef', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(testimonialId);
+    }
+
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(articleId) && isValidArticle(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(articleId) && isValidArticle(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'titleFr', 'titleEn', 'excerptFr', 'excerptEn',
+          'contentFr', 'contentEn', 'coverUrl', 'coverPublicId',
+          'published', 'publishedAt', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(articleId);
+    }
+
+    match /messages/{messageId} {
+      // Strict PII isolation: only verified admin can read, list, update, or delete messages
+      allow get: if isAdmin() && isValidId(messageId);
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidMessage(incoming())
+        && incoming().isRead == false
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(messageId)
+        && isValidMessage(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+  }
+}
