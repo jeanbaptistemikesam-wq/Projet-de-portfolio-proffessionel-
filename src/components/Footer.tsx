@@ -8,9 +8,10 @@ interface Props {
   onNavigate: (route: PageRoute) => void;
   showTestimonials: boolean;
   showBlog: boolean;
+  showClientSpace: boolean;
 }
 
-export function Footer({ lang, onNavigate, showTestimonials, showBlog }: Props) {
+export function Footer({ lang, onNavigate, showTestimonials, showBlog, showClientSpace }: Props) {
   const t = UI_TEXT[lang];
   const year = new Date().getFullYear();
 
@@ -43,6 +44,17 @@ export function Footer({ lang, onNavigate, showTestimonials, showBlog }: Props) 
                   </button>
                 </li>
               ))}
+              {showClientSpace && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('client')}
+                    className="text-[#DAF1DE]/80 hover:text-[#DAF1DE] transition-colors cursor-pointer"
+                  >
+                    {t.nav.client}
+                  </button>
+                </li>
+              )}
               {showTestimonials && (
                 <li>
                   <button

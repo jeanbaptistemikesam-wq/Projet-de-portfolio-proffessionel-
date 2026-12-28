@@ -35,12 +35,23 @@ export const LIMITS = {
   msgServiceMax: 100,
   msgBodyMin: 10,
   msgBodyMax: 3000,
+  promoNote: 400,
+  promoCodeMax: 32,
+  clientName: 120,
+  galleryTitle: 160,
+  galleryMessage: 1000,
+  clientFeedback: 600,
+  accessCodeMin: 6,
+  accessCodeMax: 32,
+  notifDetail: 300,
 } as const;
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const SLUG_REGEX = /^[a-z0-9-]+$/;
 export const SAFE_HTTPS_REGEX = /^https:\/\/.*$/;
 export const SAFE_LOCAL_ASSET_REGEX = /^\/assets\/[a-zA-Z0-9_\-/.]+$/;
+export const CODE_HASH_REGEX = /^[a-f0-9]{64}$/;
+export const ACCESS_CODE_REGEX = /^[A-Z0-9][A-Z0-9\-_]{5,31}$/;
 
 export function isSafeHttpsUrl(url: string, allowEmpty = false): boolean {
   const trimmed = url.trim();
@@ -78,6 +89,47 @@ export function optimizeCloudinaryUrl(url: string, width = 1200): string {
   return url.replace('/upload/', `/upload/f_auto,q_auto,w_${Math.round(width)},c_limit/`);
 }
 
+/**
+ * Generates a Cloudinary attachment URL for clean cross-origin downloads when supported.
+ */
+export function getDownloadableUrl(url: string): string {
+  if (!url || !isSafeAssetUrl(url)) return '';
+  if (url.includes('res.cloudinary.com') && url.includes('/upload/') && !url.includes('fl_attachment')) {
+    return url.replace('/upload/', '/upload/fl_attachment/');
+  }
+  return url;
+}
+
 export function clampString(value: string, max: number): string {
   return value.trim().slice(0, max);
+}
+
+export function normalizeAccessCode(raw: string): string {
+  return raw.trim().toUpperCase().replace(/\s+/g, '');
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function randomToken(length: number): string {
+  const arr = new Uint8Array(length);
+  crypto.getRandomValues(arr);
+  return Array.from(arr)
+    .map((n) => CODE_ALPHABET[n % CODE_ALPHABET.length])
+    .join('');
+}
+
+export function generateAccessCode(): string {
+  return `MS-${randomToken(4)}-${randomToken(4)}`;
+}
+
+export function generatePromoCode(discountPercent: number): string {
+  return `MIKE${Math.round(discountPercent)}-${randomToken(6)}`;
 }

@@ -15,6 +15,7 @@ import { Footer } from './components/Footer';
 import { LightboxModal } from './components/LightboxModal';
 import { Navbar } from './components/Navbar';
 import {
+  DEFAULT_APP_SETTINGS,
   DEFAULT_EXPERIENCE,
   DEFAULT_PHOTOS,
   DEFAULT_SERVICES,
@@ -26,6 +27,7 @@ import { UI_TEXT } from './lib/i18n';
 import { AboutPage } from './pages/AboutPage';
 import { AdminPage } from './pages/AdminPage';
 import { BlogPage } from './pages/BlogPage';
+import { ClientSpacePage } from './pages/ClientSpacePage';
 import { ContactPage } from './pages/ContactPage';
 import { ExperiencePage } from './pages/ExperiencePage';
 import { HomePage } from './pages/HomePage';
@@ -33,6 +35,7 @@ import { PortfolioPage } from './pages/PortfolioPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { TestimonialsPage } from './pages/TestimonialsPage';
 import type {
+  AppSettings,
   ArticleItem,
   ExperienceItem,
   Language,
@@ -52,6 +55,7 @@ const VALID_ROUTES = new Set<PageRoute>([
   'experience',
   'testimonials',
   'blog',
+  'client',
   'contact',
   'admin',
 ]);
@@ -76,12 +80,14 @@ export default function App() {
   const [route, setRoute] = useState<PageRoute>(readHashRoute);
   const [portfolioCategory, setPortfolioCategory] = useState<PhotoCategory | 'all'>('all');
   const [preselectedService, setPreselectedService] = useState('');
+  const [prefilledPromo, setPrefilledPromo] = useState('');
   const [activeArticleSlug, setActiveArticleSlug] = useState<string | null>(null);
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
 
   const [profile, setProfile] = useState<SiteProfile | null>(null);
+  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [firestoreServices, setFirestoreServices] = useState<ServiceItem[]>([]);
   const [firestoreExperience, setFirestoreExperience] = useState<ExperienceItem[]>([]);
@@ -133,9 +139,10 @@ export default function App() {
   }, []);
 
   const loadPublicData = useCallback(async () => {
-    const [profileRes, photosRes, servicesRes, expRes, testimonialsRes, articlesRes] =
+    const [profileRes, settingsRes, photosRes, servicesRes, expRes, testimonialsRes, articlesRes] =
       await Promise.allSettled([
         getDoc(doc(db, 'siteProfile', 'main')),
+        getDoc(doc(db, 'appSettings', 'main')),
         getDocs(query(collection(db, 'photos'), orderBy('sortOrder', 'asc'), limit(100))),
         getDocs(query(collection(db, 'services'), orderBy('sortOrder', 'asc'), limit(30))),
         getDocs(query(collection(db, 'experience'), orderBy('sortOrder', 'asc'), limit(50))),
@@ -153,6 +160,15 @@ export default function App() {
       } catch {
         // Logged cleanly; keep defaults
       }
+    }
+
+    if (settingsRes.status === 'fulfilled' && settingsRes.value.exists()) {
+      const data = settingsRes.value.data() as Partial<AppSettings>;
+      setAppSettings({
+        ...DEFAULT_APP_SETTINGS,
+        ...data,
+        puzzleGridSize: data.puzzleGridSize === 4 ? 4 : 3,
+      });
     }
 
     if (photosRes.status === 'fulfilled') {
@@ -268,6 +284,7 @@ export default function App() {
           onToggleLang={handleToggleLang}
           showTestimonials={showTestimonials}
           showBlog={showBlog}
+          showClientSpace={appSettings.clientSpaceEnabled}
         />
 
         <main id="main-content" className="flex-1 w-full">
@@ -279,6 +296,11 @@ export default function App() {
               photos={effectivePhotos}
               testimonials={testimonials}
               articles={publishedArticles}
+              settings={appSettings}
+              onUsePromoCode={(code) => {
+                setPrefilledPromo(code);
+                handleNavigate('contact');
+              }}
               onNavigate={handleNavigate}
               onOpenLightbox={(items, index) => setLightboxState({ items, index })}
             />
@@ -319,11 +341,16 @@ export default function App() {
             />
           )}
 
+          {activeRoute === 'client' && (
+            <ClientSpacePage lang={lang} settings={appSettings} />
+          )}
+
           {activeRoute === 'contact' && (
             <ContactPage
               lang={lang}
               services={services}
               preselectedService={preselectedService}
+              prefilledPromo={prefilledPromo}
             />
           )}
 
@@ -340,6 +367,7 @@ export default function App() {
               experience={experience}
               experienceFromFirestore={firestoreExperience.length > 0}
               testimonials={testimonials}
+              settings={appSettings}
               onRefreshPublic={loadPublicData}
             />
           )}
@@ -350,6 +378,7 @@ export default function App() {
           onNavigate={(r) => handleNavigate(r)}
           showTestimonials={showTestimonials}
           showBlog={showBlog}
+          showClientSpace={appSettings.clientSpaceEnabled}
         />
 
         {lightboxState && (

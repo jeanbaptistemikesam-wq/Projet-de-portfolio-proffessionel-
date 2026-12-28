@@ -210,6 +210,128 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidCodeHash(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'puzzleEnabled', 'puzzleDiscountPercent', 'puzzleTimeLimitMinutes', 'puzzleGridSize',
+          'clientSpaceEnabled', 'defaultAllowDownload', 'promoNoteFr', 'promoNoteEn', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'puzzleEnabled', 'puzzleDiscountPercent', 'puzzleTimeLimitMinutes', 'puzzleGridSize',
+          'clientSpaceEnabled', 'defaultAllowDownload', 'promoNoteFr', 'promoNoteEn', 'updatedAt'
+        ])
+        && data.puzzleEnabled is bool
+        && data.puzzleDiscountPercent is int && data.puzzleDiscountPercent >= 1 && data.puzzleDiscountPercent <= 50
+        && data.puzzleTimeLimitMinutes is int && data.puzzleTimeLimitMinutes >= 1 && data.puzzleTimeLimitMinutes <= 60
+        && data.puzzleGridSize in [3, 4]
+        && data.clientSpaceEnabled is bool
+        && data.defaultAllowDownload is bool
+        && data.promoNoteFr is string && data.promoNoteFr.size() <= 400
+        && data.promoNoteEn is string && data.promoNoteEn.size() <= 400
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPromoCode(data) {
+      return data.keys().hasAll([
+          'code', 'discountPercent', 'elapsedSeconds', 'photoId', 'photoTitle', 'promoStatus', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'discountPercent', 'elapsedSeconds', 'photoId', 'photoTitle', 'promoStatus', 'createdAt'
+        ])
+        && data.code is string && data.code.size() >= 6 && data.code.size() <= 32
+        && data.code.matches('^[A-Z0-9\\-]+$')
+        && data.discountPercent is int && data.discountPercent >= 1 && data.discountPercent <= 50
+        && data.elapsedSeconds is int && data.elapsedSeconds >= 1 && data.elapsedSeconds <= 3600
+        && data.photoId is string && data.photoId.size() <= 128
+        && data.photoTitle is string && data.photoTitle.size() <= 120
+        && data.promoStatus in ['earned', 'redeemed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidClientGallery(data) {
+      return data.keys().hasAll([
+          'galleryId', 'clientName', 'titleFr', 'titleEn', 'messageFr', 'messageEn',
+          'active', 'allowDownload', 'publicConsent', 'clientFeedback', 'consentUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'galleryId', 'clientName', 'titleFr', 'titleEn', 'messageFr', 'messageEn',
+          'active', 'allowDownload', 'publicConsent', 'clientFeedback', 'consentUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.galleryId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.titleFr is string && data.titleFr.size() >= 1 && data.titleFr.size() <= 160
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160
+        && data.messageFr is string && data.messageFr.size() <= 1000
+        && data.messageEn is string && data.messageEn.size() <= 1000
+        && data.active is bool
+        && data.allowDownload is bool
+        && data.publicConsent in ['pending', 'yes', 'no']
+        && data.clientFeedback is string && data.clientFeedback.size() <= 600
+        && data.consentUpdatedAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientGalleryAdminMeta(data) {
+      return data.keys().hasAll([
+          'codeHash', 'accessCode', 'clientName', 'titleFr', 'titleEn', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'codeHash', 'accessCode', 'clientName', 'titleFr', 'titleEn', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidCodeHash(data.codeHash)
+        && data.accessCode is string && data.accessCode.size() >= 6 && data.accessCode.size() <= 32
+        && data.accessCode.matches('^[A-Z0-9][A-Z0-9\\-_]{5,31}$')
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.titleFr is string && data.titleFr.size() >= 1 && data.titleFr.size() <= 160
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientPhoto(data) {
+      return data.keys().hasAll([
+          'title', 'fileName', 'imageUrl', 'publicId', 'downloadCount',
+          'publicConsent', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'fileName', 'imageUrl', 'publicId', 'downloadCount',
+          'publicConsent', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.fileName is string && data.fileName.size() <= 160
+        && isSafeRequiredHttpsUrl(data.imageUrl, 500)
+        && data.publicId is string && data.publicId.size() <= 200
+        && data.downloadCount is int && data.downloadCount >= 0 && data.downloadCount <= 100000
+        && data.publicConsent in ['pending', 'yes', 'no']
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'kind', 'galleryId', 'clientName', 'photoTitle', 'detail', 'consentValue', 'isRead', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'kind', 'galleryId', 'clientName', 'photoTitle', 'detail', 'consentValue', 'isRead', 'createdAt'
+        ])
+        && data.kind in ['photo_download', 'consent_update', 'promo_won']
+        && data.galleryId is string && data.galleryId.size() <= 128
+        && data.clientName is string && data.clientName.size() <= 120
+        && data.photoTitle is string && data.photoTitle.size() <= 120
+        && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 300
+        && data.consentValue in ['', 'pending', 'yes', 'no']
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection Rules
     // ---------------------------------------------------------
@@ -315,6 +437,107 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
       allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    match /appSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create: if isAdmin() && settingId == 'main' && isValidAppSettings(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && settingId == 'main' && isValidAppSettings(incoming()) && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'puzzleEnabled', 'puzzleDiscountPercent', 'puzzleTimeLimitMinutes', 'puzzleGridSize',
+          'clientSpaceEnabled', 'defaultAllowDownload', 'promoNoteFr', 'promoNoteEn', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /promoCodes/{promoId} {
+      allow get: if isAdmin() && isValidId(promoId);
+      allow list: if isAdmin();
+      allow create: if isValidId(promoId)
+        && isValidPromoCode(incoming())
+        && incoming().promoStatus == 'earned'
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(promoId)
+        && isValidPromoCode(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['promoStatus']);
+      allow delete: if isAdmin() && isValidId(promoId);
+    }
+
+    match /clientGalleries/{codeHash} {
+      // No public listing: clients can only fetch the exact gallery document matching the SHA-256 hash of their secret code
+      allow get: if isAdmin() || (isValidCodeHash(codeHash) && existing().active == true);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidCodeHash(codeHash) && isValidClientGallery(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (
+          isAdmin() && isValidCodeHash(codeHash) && isValidClientGallery(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+        ) || (
+          isValidCodeHash(codeHash)
+          && existing().active == true
+          && isValidClientGallery(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().consentUpdatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['publicConsent', 'clientFeedback', 'consentUpdatedAt'])
+        );
+      allow delete: if isAdmin() && isValidCodeHash(codeHash);
+
+      match /photos/{photoId} {
+        allow get, list: if isAdmin() || (
+          isValidCodeHash(codeHash)
+          && get(/databases/$(database)/documents/clientGalleries/$(codeHash)).data.active == true
+        );
+        allow create: if isAdmin() && isValidCodeHash(codeHash) && isValidId(photoId)
+          && isValidClientPhoto(incoming())
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if (
+            isAdmin() && isValidCodeHash(codeHash) && isValidId(photoId)
+            && isValidClientPhoto(incoming())
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+          ) || (
+            isValidCodeHash(codeHash) && isValidId(photoId)
+            && get(/databases/$(database)/documents/clientGalleries/$(codeHash)).data.active == true
+            && isValidClientPhoto(incoming())
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['publicConsent', 'downloadCount', 'updatedAt'])
+            && (
+              incoming().downloadCount == existing().downloadCount
+              || incoming().downloadCount == existing().downloadCount + 1
+            )
+          );
+        allow delete: if isAdmin() && isValidCodeHash(codeHash) && isValidId(photoId);
+      }
+    }
+
+    match /clientGalleryCodes/{galleryId} {
+      // Strictly admin-only table storing plaintext access codes for management and code rotation
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(galleryId) && isValidClientGalleryAdminMeta(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(galleryId) && isValidClientGalleryAdminMeta(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(galleryId);
+    }
+
+    match /notifications/{notifId} {
+      // Strictly admin-only reads; clients/visitors may emit validated event notifications with isRead == false
+      allow get: if isAdmin() && isValidId(notifId);
+      allow list: if isAdmin();
+      allow create: if isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().isRead == false
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+      allow delete: if isAdmin() && isValidId(notifId);
     }
   }
 }

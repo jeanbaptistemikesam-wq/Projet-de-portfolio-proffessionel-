@@ -1,4 +1,15 @@
-import type { ExperienceItem, PhotoCategory, PhotoItem, ServiceItem } from '../types';
+import type { AppSettings, ExperienceItem, PhotoCategory, PhotoItem, ServiceItem } from '../types';
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  puzzleEnabled: true,
+  puzzleDiscountPercent: 10,
+  puzzleTimeLimitMinutes: 10,
+  puzzleGridSize: 3,
+  clientSpaceEnabled: true,
+  defaultAllowDownload: true,
+  promoNoteFr: 'Mentionnez votre code lors de votre demande de devis pour appliquer la réduction.',
+  promoNoteEn: 'Include your code in your quote request to apply the discount.',
+};
 
 export const IDENTITY = {
   fullName: 'JeanBaptiste Mike Sam',

@@ -12,6 +12,7 @@ interface Props {
   onToggleLang: () => void;
   showTestimonials: boolean;
   showBlog: boolean;
+  showClientSpace: boolean;
 }
 
 export function Navbar({
@@ -21,6 +22,7 @@ export function Navbar({
   onToggleLang,
   showTestimonials,
   showBlog,
+  showClientSpace,
 }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const t = UI_TEXT[lang];
@@ -31,6 +33,7 @@ export function Navbar({
     { route: 'services', label: t.nav.services },
     { route: 'portfolio', label: t.nav.portfolio },
     { route: 'experience', label: t.nav.experience },
+    ...(showClientSpace ? [{ route: 'client' as PageRoute, label: t.nav.client }] : []),
     ...(showTestimonials ? [{ route: 'testimonials' as PageRoute, label: t.nav.testimonials }] : []),
     ...(showBlog ? [{ route: 'blog' as PageRoute, label: t.nav.blog }] : []),
   ];

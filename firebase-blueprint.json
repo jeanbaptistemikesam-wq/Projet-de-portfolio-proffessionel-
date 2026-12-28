@@ -133,6 +133,108 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "email", "subject", "serviceName", "body", "language", "isRead", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Publicly readable settings for the homepage promo puzzle and client space.",
+      "type": "object",
+      "properties": {
+        "puzzleEnabled": { "type": "boolean" },
+        "puzzleDiscountPercent": { "type": "integer" },
+        "puzzleTimeLimitMinutes": { "type": "integer" },
+        "puzzleGridSize": { "type": "integer" },
+        "clientSpaceEnabled": { "type": "boolean" },
+        "defaultAllowDownload": { "type": "boolean" },
+        "promoNoteFr": { "type": "string", "maxLength": 400 },
+        "promoNoteEn": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["puzzleEnabled", "puzzleDiscountPercent", "puzzleTimeLimitMinutes", "puzzleGridSize", "clientSpaceEnabled", "defaultAllowDownload", "promoNoteFr", "promoNoteEn", "updatedAt"]
+    },
+    "PromoCode": {
+      "title": "PromoCode",
+      "description": "Traceable promo codes earned by completing the homepage photo puzzle within the time limit.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "discountPercent": { "type": "integer" },
+        "elapsedSeconds": { "type": "integer" },
+        "photoId": { "type": "string", "maxLength": 128 },
+        "photoTitle": { "type": "string", "maxLength": 120 },
+        "promoStatus": { "type": "string", "enum": ["earned", "redeemed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "discountPercent", "elapsedSeconds", "photoId", "photoTitle", "promoStatus", "createdAt"]
+    },
+    "ClientGallery": {
+      "title": "ClientGallery",
+      "description": "Private client photo delivery gallery addressed strictly by SHA-256 hash of the access code.",
+      "type": "object",
+      "properties": {
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleFr": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "messageFr": { "type": "string", "maxLength": 1000 },
+        "messageEn": { "type": "string", "maxLength": 1000 },
+        "active": { "type": "boolean" },
+        "allowDownload": { "type": "boolean" },
+        "publicConsent": { "type": "string", "enum": ["pending", "yes", "no"] },
+        "clientFeedback": { "type": "string", "maxLength": 600 },
+        "consentUpdatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["galleryId", "clientName", "titleFr", "titleEn", "messageFr", "messageEn", "active", "allowDownload", "publicConsent", "clientFeedback", "consentUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "ClientGalleryAdminMeta": {
+      "title": "ClientGalleryAdminMeta",
+      "description": "Admin-only mapping of gallery IDs to their readable access codes and current SHA-256 hash.",
+      "type": "object",
+      "properties": {
+        "codeHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "accessCode": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleFr": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["codeHash", "accessCode", "clientName", "titleFr", "titleEn", "active", "createdAt", "updatedAt"]
+    },
+    "ClientPhoto": {
+      "title": "ClientPhoto",
+      "description": "Deliverable photo belonging to a private client gallery.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "imageUrl": { "type": "string", "minLength": 8, "maxLength": 500 },
+        "publicId": { "type": "string", "maxLength": 200 },
+        "downloadCount": { "type": "integer" },
+        "publicConsent": { "type": "string", "enum": ["pending", "yes", "no"] },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "fileName", "imageUrl", "publicId", "downloadCount", "publicConsent", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Admin notification log for client photo downloads, public consent updates, and puzzle promo wins.",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["photo_download", "consent_update", "promo_won"] },
+        "galleryId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "photoTitle": { "type": "string", "maxLength": 120 },
+        "detail": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "consentValue": { "type": "string", "enum": ["", "pending", "yes", "no"] },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "galleryId", "clientName", "photoTitle", "detail", "consentValue", "isRead", "createdAt"]
     }
   },
   "firestore": {
@@ -163,6 +265,30 @@
     "/messages/{messageId}": {
       "schema": { "$ref": "#/entities/Message" },
       "description": "Contact form messages (PII restricted to single admin)."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global settings document at /appSettings/main."
+    },
+    "/promoCodes/{promoId}": {
+      "schema": { "$ref": "#/entities/PromoCode" },
+      "description": "Promo codes earned via the homepage photo puzzle."
+    },
+    "/clientGalleries/{codeHash}": {
+      "schema": { "$ref": "#/entities/ClientGallery" },
+      "description": "Private client galleries keyed by SHA-256 hash of their secret code (no public list)."
+    },
+    "/clientGalleries/{codeHash}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/ClientPhoto" },
+      "description": "Photos inside a private client gallery."
+    },
+    "/clientGalleryCodes/{galleryId}": {
+      "schema": { "$ref": "#/entities/ClientGalleryAdminMeta" },
+      "description": "Admin-only lookup table storing access codes for management and rotation."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Admin-only notifications for client downloads, consent decisions, and promo wins."
     }
   }
 }

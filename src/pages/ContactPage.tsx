@@ -13,13 +13,14 @@ interface Props {
   lang: Language;
   services: ServiceItem[];
   preselectedService: string;
+  prefilledPromo?: string;
 }
 
 const LAST_SUBMIT_KEY = 'jm_contact_last_submit';
 const COOLDOWN_MS = 20_000;
 const MIN_DWELL_MS = 2_000;
 
-export function ContactPage({ lang, services, preselectedService }: Props) {
+export function ContactPage({ lang, services, preselectedService, prefilledPromo = '' }: Props) {
   const t = UI_TEXT[lang];
   const formLoadedAtRef = useRef<number>(Date.now());
 
@@ -52,6 +53,22 @@ export function ContactPage({ lang, services, preselectedService }: Props) {
       }
     }
   }, [lang, preselectedService]);
+
+  useEffect(() => {
+    if (!prefilledPromo) return;
+    setSubject((prev) =>
+      prev.includes(prefilledPromo)
+        ? prev
+        : lang === 'fr'
+          ? `Demande de devis (Code ${prefilledPromo})`
+          : `Quote inquiry (Code ${prefilledPromo})`
+    );
+    setBody((prev) =>
+      prev.includes(prefilledPromo)
+        ? prev
+        : `${lang === 'fr' ? 'Bonjour, j’ai gagné le code promo' : 'Hello, I earned promo code'} ${prefilledPromo}. ${prev}`.trim()
+    );
+  }, [lang, prefilledPromo]);
 
   const validate = () => {
     const errors: Record<string, string> = {};

@@ -7,10 +7,12 @@ import {
   ViewfinderFrame,
 } from '../components/PhotoMotion';
 import { ServiceIcon } from '../components/ServiceIcon';
+import { PromoPuzzleSection } from '../components/PromoPuzzleSection';
 import { IDENTITY, PHOTO_CATEGORIES } from '../lib/constants';
 import { CATEGORY_LABELS, UI_TEXT } from '../lib/i18n';
 import { isSafeAssetUrl, isSafeHttpsUrl, optimizeCloudinaryUrl } from '../lib/validation';
 import type {
+  AppSettings,
   ArticleItem,
   Language,
   PageRoute,
@@ -28,6 +30,8 @@ interface Props {
   photos: PhotoItem[];
   testimonials: TestimonialItem[];
   articles: ArticleItem[];
+  settings: AppSettings;
+  onUsePromoCode: (code: string, discountPercent: number) => void;
   onNavigate: (route: PageRoute, opts?: { service?: string; category?: PhotoCategory | 'all'; articleSlug?: string }) => void;
   onOpenLightbox: (list: PhotoItem[], index: number) => void;
 }
@@ -44,6 +48,8 @@ export function HomePage({
   photos,
   testimonials,
   articles,
+  settings,
+  onUsePromoCode,
   onNavigate,
   onOpenLightbox,
 }: Props) {
@@ -265,6 +271,14 @@ export function HomePage({
           </div>
         )}
       </motion.section>
+
+      {/* Interactive Promo Puzzle Game */}
+      <PromoPuzzleSection
+        lang={lang}
+        photos={photos}
+        settings={settings}
+        onUsePromoCode={onUsePromoCode}
+      />
 
       {/* Services Cards */}
       <motion.section

@@ -10,12 +10,15 @@ export type PageRoute =
   | 'experience'
   | 'testimonials'
   | 'blog'
+  | 'client'
   | 'contact'
   | 'admin';
 
 export type PhotoCategory = 'interior' | 'exterior' | 'editorial' | 'fashion' | 'professional';
 export type ServiceIconName = 'heart' | 'user' | 'sparkles' | 'package' | 'calendar' | 'video' | 'camera' | 'idcard';
 export type ExperienceKind = 'experience' | 'milestone' | 'education';
+export type PublicConsent = 'pending' | 'yes' | 'no';
+export type NotificationKind = 'photo_download' | 'consent_update' | 'promo_won';
 
 export interface SiteProfile {
   portraitUrl: string;
@@ -118,6 +121,82 @@ export interface ContactMessage {
   serviceName: string;
   body: string;
   language: Language;
+  isRead: boolean;
+  createdAt?: Timestamp | null;
+}
+
+export interface AppSettings {
+  puzzleEnabled: boolean;
+  puzzleDiscountPercent: number;
+  puzzleTimeLimitMinutes: number;
+  puzzleGridSize: 3 | 4;
+  clientSpaceEnabled: boolean;
+  defaultAllowDownload: boolean;
+  promoNoteFr: string;
+  promoNoteEn: string;
+  updatedAt?: Timestamp | null;
+}
+
+export interface PromoCodeRecord {
+  id: string;
+  code: string;
+  discountPercent: number;
+  elapsedSeconds: number;
+  photoId: string;
+  photoTitle: string;
+  promoStatus: 'earned' | 'redeemed';
+  createdAt?: Timestamp | null;
+}
+
+export interface ClientGallery {
+  galleryId: string;
+  clientName: string;
+  titleFr: string;
+  titleEn: string;
+  messageFr: string;
+  messageEn: string;
+  active: boolean;
+  allowDownload: boolean;
+  publicConsent: PublicConsent;
+  clientFeedback: string;
+  consentUpdatedAt?: Timestamp | null;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ClientGalleryAdminMeta {
+  id: string;
+  codeHash: string;
+  accessCode: string;
+  clientName: string;
+  titleFr: string;
+  titleEn: string;
+  active: boolean;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ClientPhotoItem {
+  id: string;
+  title: string;
+  fileName: string;
+  imageUrl: string;
+  publicId: string;
+  downloadCount: number;
+  publicConsent: PublicConsent;
+  sortOrder: number;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface AdminNotification {
+  id: string;
+  kind: NotificationKind;
+  galleryId: string;
+  clientName: string;
+  photoTitle: string;
+  detail: string;
+  consentValue: '' | PublicConsent;
   isRead: boolean;
   createdAt?: Timestamp | null;
 }

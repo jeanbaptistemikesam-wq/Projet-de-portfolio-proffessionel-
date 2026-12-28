@@ -2,17 +2,20 @@ import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { ArrowRight, LogOut, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { AdminClientSpaceTab } from '../components/admin/AdminClientSpaceTab';
 import {
   AdminArticlesTab,
   AdminExperienceTab,
   AdminServicesTab,
   AdminTestimonialsTab,
 } from '../components/admin/AdminContentTabs';
+import { AdminNotificationsTab } from '../components/admin/AdminNotificationsTab';
 import { AdminPhotosTab } from '../components/admin/AdminPhotosTab';
 import {
   AdminMessagesTab,
   AdminProfileTab,
 } from '../components/admin/AdminProfileAndMessagesTabs';
+import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import { checkCloudinaryStatus } from '../lib/cloudinary';
 import { PHOTO_CATEGORIES } from '../lib/constants';
 import {
@@ -26,17 +29,31 @@ import {
 } from '../lib/firebase';
 import { CATEGORY_LABELS, UI_TEXT } from '../lib/i18n';
 import type {
+  AdminNotification,
+  AppSettings,
   ArticleItem,
+  ClientGalleryAdminMeta,
   ContactMessage,
   ExperienceItem,
   Language,
   PhotoItem,
+  PromoCodeRecord,
   ServiceItem,
   SiteProfile,
   TestimonialItem,
 } from '../types';
 
-type AdminTab = 'photos' | 'services' | 'experience' | 'testimonials' | 'articles' | 'profile' | 'messages';
+type AdminTab =
+  | 'photos'
+  | 'services'
+  | 'experience'
+  | 'testimonials'
+  | 'articles'
+  | 'profile'
+  | 'clientSpace'
+  | 'notifications'
+  | 'messages'
+  | 'settings';
 
 interface Props {
   lang: Language;
@@ -50,6 +67,7 @@ interface Props {
   experience: ExperienceItem[];
   experienceFromFirestore: boolean;
   testimonials: TestimonialItem[];
+  settings: AppSettings;
   onRefreshPublic: () => Promise<void>;
 }
 
@@ -65,6 +83,7 @@ export function AdminPage({
   experience,
   experienceFromFirestore,
   testimonials,
+  settings,
   onRefreshPublic,
 }: Props) {
   const t = UI_TEXT[lang].admin;
@@ -73,17 +92,26 @@ export function AdminPage({
   const [cloudinaryConfigured, setCloudinaryConfigured] = useState(false);
   const [allArticles, setAllArticles] = useState<ArticleItem[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
+  const [clientGalleries, setClientGalleries] = useState<ClientGalleryAdminMeta[]>([]);
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [promoCodes, setPromoCodes] = useState<PromoCodeRecord[]>([]);
 
   const authorized = isAuthorizedAdmin(user);
 
   const loadAdminPrivateData = useCallback(async () => {
     if (!authorized) return;
     try {
-      const [cloudStatus, articlesSnap, messagesSnap] = await Promise.all([
-        checkCloudinaryStatus(),
-        getDocs(query(collection(db, 'articles'), orderBy('createdAt', 'desc'), limit(50))),
-        getDocs(query(collection(db, 'messages'), orderBy('createdAt', 'desc'), limit(100))),
-      ]);
+      const [cloudStatus, articlesSnap, messagesSnap, galleriesSnap, notifsSnap, promosSnap] =
+        await Promise.all([
+          checkCloudinaryStatus(),
+          getDocs(query(collection(db, 'articles'), orderBy('createdAt', 'desc'), limit(50))),
+          getDocs(query(collection(db, 'messages'), orderBy('createdAt', 'desc'), limit(100))),
+          getDocs(
+            query(collection(db, 'clientGalleryCodes'), orderBy('createdAt', 'desc'), limit(100))
+          ),
+          getDocs(query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(100))),
+          getDocs(query(collection(db, 'promoCodes'), orderBy('createdAt', 'desc'), limit(100))),
+        ]);
       setCloudinaryConfigured(cloudStatus.configured);
       setAllArticles(
         articlesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ArticleItem, 'id'>) }))
@@ -91,8 +119,23 @@ export function AdminPage({
       setMessages(
         messagesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContactMessage, 'id'>) }))
       );
+      setClientGalleries(
+        galleriesSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ClientGalleryAdminMeta, 'id'>),
+        }))
+      );
+      setNotifications(
+        notifsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AdminNotification, 'id'>),
+        }))
+      );
+      setPromoCodes(
+        promosSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PromoCodeRecord, 'id'>) }))
+      );
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'articles|messages');
+      handleFirestoreError(err, OperationType.LIST, 'admin-private');
     }
   }, [authorized]);
 
@@ -181,6 +224,7 @@ export function AdminPage({
   }
 
   const unreadCount = messages.filter((m) => !m.isRead).length;
+  const unreadNotifCount = notifications.filter((n) => !n.isRead).length;
   const tabKeys: AdminTab[] = [
     'photos',
     'services',
@@ -188,7 +232,10 @@ export function AdminPage({
     'testimonials',
     'articles',
     'profile',
+    'clientSpace',
+    'notifications',
     'messages',
+    'settings',
   ];
 
   const emptyCategories = PHOTO_CATEGORIES.filter(
@@ -330,6 +377,11 @@ export function AdminPage({
               {key === 'messages' && unreadCount > 0 && (
                 <span className="ml-1.5 text-xs tabular-nums">({unreadCount})</span>
               )}
+              {key === 'notifications' && unreadNotifCount > 0 && (
+                <span className="ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#DAF1DE] text-[#0A0A0A] text-[10px] font-semibold tabular-nums">
+                  {unreadNotifCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -383,12 +435,32 @@ export function AdminPage({
           onRefresh={handleRefreshAll}
         />
       )}
+      {tab === 'clientSpace' && (
+        <AdminClientSpaceTab
+          lang={lang}
+          galleries={clientGalleries}
+          settings={settings}
+          cloudinaryConfigured={cloudinaryConfigured}
+          onRefresh={handleRefreshAll}
+        />
+      )}
+      {tab === 'notifications' && (
+        <AdminNotificationsTab
+          lang={lang}
+          notifications={notifications}
+          promoCodes={promoCodes}
+          onRefresh={handleRefreshAll}
+        />
+      )}
       {tab === 'messages' && (
         <AdminMessagesTab
           lang={lang}
           messages={messages}
           onRefresh={handleRefreshAll}
         />
+      )}
+      {tab === 'settings' && (
+        <AdminSettingsTab lang={lang} settings={settings} onRefresh={handleRefreshAll} />
       )}
     </section>
   );
