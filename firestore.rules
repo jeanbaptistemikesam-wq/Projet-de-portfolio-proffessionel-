@@ -362,6 +362,73 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidClientLockedPhoto(data) {
+      return data.keys().hasAll([
+          'title', 'clientName', 'fileName', 'active', 'allowDownload',
+          'downloadCount', 'publicConsent', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'clientName', 'fileName', 'active', 'allowDownload',
+          'downloadCount', 'publicConsent', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.clientName is string && data.clientName.size() <= 120
+        && data.fileName is string && data.fileName.size() <= 160
+        && data.active is bool
+        && data.allowDownload is bool
+        && data.downloadCount is int && data.downloadCount >= 0 && data.downloadCount <= 100000
+        && data.publicConsent in ['pending', 'yes', 'no']
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientPhotoUnlock(data) {
+      return data.keys().hasAll([
+          'photoId', 'title', 'clientName', 'fileName', 'imageUrl',
+          'publicId', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'photoId', 'title', 'clientName', 'fileName', 'imageUrl',
+          'publicId', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.photoId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.clientName is string && data.clientName.size() <= 120
+        && data.fileName is string && data.fileName.size() <= 160
+        && isSafeRequiredHttpsUrl(data.imageUrl, 500)
+        && data.publicId is string && data.publicId.size() <= 200
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientPhotoAdmin(data) {
+      return data.keys().hasAll([
+          'codeHash', 'accessCode', 'title', 'clientName', 'fileName',
+          'imageUrl', 'publicId', 'active', 'allowDownload', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'codeHash', 'accessCode', 'title', 'clientName', 'fileName',
+          'imageUrl', 'publicId', 'active', 'allowDownload', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidCodeHash(data.codeHash)
+        && data.accessCode is string && data.accessCode.size() >= 4 && data.accessCode.size() <= 32
+        && data.accessCode.matches('^[A-Z0-9][A-Z0-9\\-_]{3,31}$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.clientName is string && data.clientName.size() <= 120
+        && data.fileName is string && data.fileName.size() <= 160
+        && isSafeRequiredHttpsUrl(data.imageUrl, 500)
+        && data.publicId is string && data.publicId.size() <= 200
+        && data.active is bool
+        && data.allowDownload is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection Rules
     // ---------------------------------------------------------
@@ -611,6 +678,64 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isAdmin() && isValidId(commentId);
+    }
+
+    match /clientPhotos/{photoId} {
+      // Open client space cards (metadata only: NO imageUrl, NO accessCode, NO codeHash)
+      allow get: if isAdmin() || (isValidId(photoId) && existing().active == true);
+      allow list: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin() && isValidId(photoId) && isValidClientLockedPhoto(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (
+          isAdmin() && isValidId(photoId) && isValidClientLockedPhoto(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+        ) || (
+          isValidId(photoId)
+          && existing().active == true
+          && isValidClientLockedPhoto(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['publicConsent', 'downloadCount', 'updatedAt'])
+          && (
+            incoming().downloadCount == existing().downloadCount
+            || incoming().downloadCount == existing().downloadCount + 1
+          )
+        );
+      allow delete: if isAdmin() && isValidId(photoId);
+
+      match /comments/{commentId} {
+        allow get, list: if true;
+        allow create: if isValidId(photoId) && isValidId(commentId)
+          && isValidPhotoComment(incoming())
+          && incoming().photoId == photoId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(photoId) && isValidId(commentId);
+      }
+    }
+
+    match /clientPhotoUnlocks/{codeHash} {
+      // Secret imageUrl vault: clients can ONLY fetch the exact SHA-256(photoId:accessCode) document (no public list)
+      allow get: if isAdmin() || (isValidCodeHash(codeHash) && existing().active == true);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidCodeHash(codeHash) && isValidClientPhotoUnlock(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidCodeHash(codeHash) && isValidClientPhotoUnlock(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidCodeHash(codeHash);
+    }
+
+    match /clientPhotoAdmin/{photoId} {
+      // Strictly admin-only table storing readable per-photo codes and image URLs for management
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(photoId) && isValidClientPhotoAdmin(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(photoId) && isValidClientPhotoAdmin(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(photoId);
     }
   }
 }

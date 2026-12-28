@@ -225,3 +225,47 @@ export interface PhotoCommentItem {
   comment: string;
   createdAt?: Timestamp | null;
 }
+
+export interface ClientLockedPhoto {
+  id: string;
+  title: string;
+  clientName: string;
+  fileName: string;
+  active: boolean;
+  allowDownload: boolean;
+  downloadCount: number;
+  publicConsent: PublicConsent;
+  sortOrder: number;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ClientPhotoUnlock {
+  photoId: string;
+  title: string;
+  clientName: string;
+  fileName: string;
+  imageUrl: string;
+  publicId: string;
+  active: boolean;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ClientPhotoAdminRecord {
+  id: string;
+  codeHash: string;
+  accessCode: string;
+  title: string;
+  clientName: string;
+  fileName: string;
+  imageUrl: string;
+  publicId: string;
+  active: boolean;
+  allowDownload: boolean;
+  downloadCount: number;
+  publicConsent: PublicConsent;
+  sortOrder: number;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}

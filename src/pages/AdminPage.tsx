@@ -32,7 +32,8 @@ import type {
   AdminNotification,
   AppSettings,
   ArticleItem,
-  ClientGalleryAdminMeta,
+  ClientLockedPhoto,
+  ClientPhotoAdminRecord,
   ClientReviewItem,
   ContactMessage,
   ExperienceItem,
@@ -94,7 +95,7 @@ export function AdminPage({
   const [cloudinaryConfigured, setCloudinaryConfigured] = useState(false);
   const [allArticles, setAllArticles] = useState<ArticleItem[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
-  const [clientGalleries, setClientGalleries] = useState<ClientGalleryAdminMeta[]>([]);
+  const [clientPhotos, setClientPhotos] = useState<ClientPhotoAdminRecord[]>([]);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [promoCodes, setPromoCodes] = useState<PromoCodeRecord[]>([]);
   const [allClientReviews, setAllClientReviews] = useState<ClientReviewItem[]>([]);
@@ -109,7 +110,8 @@ export function AdminPage({
         cloudStatus,
         articlesSnap,
         messagesSnap,
-        galleriesSnap,
+        clientPhotosSnap,
+        clientAdminSnap,
         notifsSnap,
         promosSnap,
         reviewsSnap,
@@ -118,9 +120,8 @@ export function AdminPage({
         checkCloudinaryStatus(),
         getDocs(query(collection(db, 'articles'), orderBy('createdAt', 'desc'), limit(50))),
         getDocs(query(collection(db, 'messages'), orderBy('createdAt', 'desc'), limit(100))),
-        getDocs(
-          query(collection(db, 'clientGalleryCodes'), orderBy('createdAt', 'desc'), limit(100))
-        ),
+        getDocs(query(collection(db, 'clientPhotos'), limit(100))),
+        getDocs(query(collection(db, 'clientPhotoAdmin'), orderBy('createdAt', 'desc'), limit(100))),
         getDocs(query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(100))),
         getDocs(query(collection(db, 'promoCodes'), orderBy('createdAt', 'desc'), limit(100))),
         getDocs(query(collection(db, 'clientReviews'), orderBy('createdAt', 'desc'), limit(100))),
@@ -135,11 +136,24 @@ export function AdminPage({
       setMessages(
         messagesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContactMessage, 'id'>) }))
       );
-      setClientGalleries(
-        galleriesSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<ClientGalleryAdminMeta, 'id'>),
-        }))
+      const publicById = new Map<string, ClientLockedPhoto>();
+      for (const d of clientPhotosSnap.docs) {
+        publicById.set(d.id, { id: d.id, ...(d.data() as Omit<ClientLockedPhoto, 'id'>) });
+      }
+      setClientPhotos(
+        clientAdminSnap.docs.map((d) => {
+          const adminData = d.data() as Omit<
+            ClientPhotoAdminRecord,
+            'id' | 'downloadCount' | 'publicConsent'
+          >;
+          const pub = publicById.get(d.id);
+          return {
+            id: d.id,
+            ...adminData,
+            downloadCount: pub?.downloadCount ?? 0,
+            publicConsent: pub?.publicConsent ?? 'pending',
+          };
+        })
       );
       setNotifications(
         notifsSnap.docs.map((d) => ({
@@ -462,7 +476,7 @@ export function AdminPage({
       {tab === 'clientSpace' && (
         <AdminClientSpaceTab
           lang={lang}
-          galleries={clientGalleries}
+          clientPhotos={clientPhotos}
           settings={settings}
           cloudinaryConfigured={cloudinaryConfigured}
           onRefresh={handleRefreshAll}

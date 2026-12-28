@@ -1,20 +1,14 @@
 import {
   collection,
-  deleteDoc,
   doc,
-  getDoc,
-  getDocs,
-  orderBy,
-  query,
   serverTimestamp,
-  setDoc,
-  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import {
   Check,
   Copy,
   KeyRound,
+  Lock,
   Plus,
   RefreshCw,
   Share2,
@@ -36,9 +30,7 @@ import {
 } from '../../lib/validation';
 import type {
   AppSettings,
-  ClientGallery,
-  ClientGalleryAdminMeta,
-  ClientPhotoItem,
+  ClientPhotoAdminRecord,
   Language,
   PhotoCategory,
   PublicConsent,
@@ -46,7 +38,7 @@ import type {
 
 interface Props {
   lang: Language;
-  galleries: ClientGalleryAdminMeta[];
+  clientPhotos: ClientPhotoAdminRecord[];
   settings: AppSettings;
   cloudinaryConfigured: boolean;
   onRefresh: () => Promise<void>;
@@ -76,58 +68,27 @@ function ConsentBadge({ value, lang }: { value: PublicConsent; lang: Language })
 
 export function AdminClientSpaceTab({
   lang,
-  galleries,
+  clientPhotos,
   settings,
   cloudinaryConfigured,
   onRefresh,
 }: Props) {
+  const [title, setTitle] = useState('');
   const [clientName, setClientName] = useState('');
-  const [titleFr, setTitleFr] = useState('');
-  const [titleEn, setTitleEn] = useState('');
-  const [messageFr, setMessageFr] = useState('');
-  const [messageEn, setMessageEn] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [publicId, setPublicId] = useState('');
   const [accessCode, setAccessCode] = useState(() => generateAccessCode());
   const [allowDownload, setAllowDownload] = useState(settings.defaultAllowDownload);
-  const [creating, setCreating] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [adding, setAdding] = useState(false);
+
   const [notice, setNotice] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  const [selectedMeta, setSelectedMeta] = useState<ClientGalleryAdminMeta | null>(null);
-  const [selectedGallery, setSelectedGallery] = useState<ClientGallery | null>(null);
-  const [selectedPhotos, setSelectedPhotos] = useState<ClientPhotoItem[]>([]);
-  const [loadingGallery, setLoadingGallery] = useState(false);
-
-  const [newCodeDraft, setNewCodeDraft] = useState('');
-  const [rotatingCode, setRotatingCode] = useState(false);
-
-  const [photoTitle, setPhotoTitle] = useState('');
-  const [photoUrl, setPhotoUrl] = useState('');
-  const [photoFileName, setPhotoFileName] = useState('');
-  const [photoPublicId, setPhotoPublicId] = useState('');
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [addingPhoto, setAddingPhoto] = useState(false);
+  const [editingCodeId, setEditingCodeId] = useState<string | null>(null);
+  const [codeDraft, setCodeDraft] = useState('');
+  const [savingCodeId, setSavingCodeId] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
-
-  const openGallery = async (meta: ClientGalleryAdminMeta) => {
-    setLoadingGallery(true);
-    setNotice('');
-    try {
-      const [galSnap, photosSnap] = await Promise.all([
-        getDoc(doc(db, 'clientGalleries', meta.codeHash)),
-        getDocs(query(collection(db, 'clientGalleries', meta.codeHash, 'photos'), orderBy('sortOrder', 'asc'))),
-      ]);
-      setSelectedMeta(meta);
-      setSelectedGallery(galSnap.exists() ? (galSnap.data() as ClientGallery) : null);
-      setSelectedPhotos(
-        photosSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ClientPhotoItem, 'id'>) }))
-      );
-      setNewCodeDraft(meta.accessCode);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `clientGalleries/${meta.codeHash}`);
-    } finally {
-      setLoadingGallery(false);
-    }
-  };
 
   const handleCopyCode = async (code: string, id: string) => {
     try {
@@ -135,244 +96,36 @@ export function AdminClientSpaceTab({
       setCopiedId(id);
       window.setTimeout(() => setCopiedId(null), 1800);
     } catch {
-      // Ignore
+      // Ignore clipboard failures
     }
   };
 
-  const handleCreateGallery = async (e: FormEvent) => {
-    e.preventDefault();
-    setNotice('');
-    const normalized = normalizeAccessCode(accessCode);
-    if (!ACCESS_CODE_REGEX.test(normalized)) {
-      setNotice(
-        lang === 'fr'
-          ? 'Le code doit contenir 6 à 32 caractères (lettres, chiffres, tirets).'
-          : 'Code must be 6–32 characters (letters, numbers, hyphens).'
-      );
-      return;
-    }
-
-    setCreating(true);
-    try {
-      const codeHash = await sha256Hex(normalized);
-      const existingCheck = await getDoc(doc(db, 'clientGalleries', codeHash));
-      if (existingCheck.exists()) {
-        setNotice(
-          lang === 'fr'
-            ? 'Ce code est déjà utilisé par une autre galerie. Choisissez-en un autre.'
-            : 'This code is already used by another gallery. Pick another one.'
-        );
-        return;
-      }
-
-      const galleryRef = doc(collection(db, 'clientGalleryCodes'));
-      const galleryId = galleryRef.id;
-      const safeName = clampString(clientName, LIMITS.clientName);
-      const safeTitleFr = clampString(titleFr || safeName, LIMITS.galleryTitle);
-      const safeTitleEn = clampString(titleEn || safeTitleFr, LIMITS.galleryTitle);
-
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'clientGalleries', codeHash), {
-        galleryId,
-        clientName: safeName,
-        titleFr: safeTitleFr,
-        titleEn: safeTitleEn,
-        messageFr: clampString(messageFr, LIMITS.galleryMessage),
-        messageEn: clampString(messageEn, LIMITS.galleryMessage),
-        active: true,
-        allowDownload,
-        publicConsent: 'pending',
-        clientFeedback: '',
-        consentUpdatedAt: serverTimestamp(),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      batch.set(galleryRef, {
-        codeHash,
-        accessCode: normalized,
-        clientName: safeName,
-        titleFr: safeTitleFr,
-        titleEn: safeTitleEn,
-        active: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      await batch.commit();
-
-      setClientName('');
-      setTitleFr('');
-      setTitleEn('');
-      setMessageFr('');
-      setMessageEn('');
-      setAccessCode(generateAccessCode());
-      setNotice(
-        lang === 'fr'
-          ? `Galerie créée ! Code d’accès : ${normalized}`
-          : `Gallery created! Access code: ${normalized}`
-      );
-      await onRefresh();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'clientGalleries');
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const handleToggleGalleryFlag = async (field: 'active' | 'allowDownload') => {
-    if (!selectedMeta || !selectedGallery) return;
-    const nextVal = !selectedGallery[field];
-    try {
-      await updateDoc(doc(db, 'clientGalleries', selectedMeta.codeHash), {
-        [field]: nextVal,
-        updatedAt: serverTimestamp(),
-      });
-      if (field === 'active') {
-        await updateDoc(doc(db, 'clientGalleryCodes', selectedMeta.id), {
-          active: nextVal,
-          updatedAt: serverTimestamp(),
-        });
-        setSelectedMeta({ ...selectedMeta, active: nextVal });
-      }
-      setSelectedGallery({ ...selectedGallery, [field]: nextVal });
-      await onRefresh();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `clientGalleries/${selectedMeta.codeHash}`);
-    }
-  };
-
-  const handleRotateAccessCode = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!selectedMeta || !selectedGallery) return;
-    const normalized = normalizeAccessCode(newCodeDraft);
-    if (!ACCESS_CODE_REGEX.test(normalized)) {
-      setNotice(
-        lang === 'fr'
-          ? 'Code invalide (6 à 32 caractères : lettres, chiffres, tirets).'
-          : 'Invalid code (6–32 chars: letters, numbers, hyphens).'
-      );
-      return;
-    }
-    if (normalized === selectedMeta.accessCode) return;
-
-    setRotatingCode(true);
-    setNotice('');
-    try {
-      const oldHash = selectedMeta.codeHash;
-      const newHash = await sha256Hex(normalized);
-      const conflict = await getDoc(doc(db, 'clientGalleries', newHash));
-      if (conflict.exists()) {
-        setNotice(
-          lang === 'fr'
-            ? 'Ce nouveau code est déjà attribué à une autre galerie.'
-            : 'That new code is already assigned to another gallery.'
-        );
-        return;
-      }
-
-      const batch = writeBatch(db);
-      // Create new gallery doc keeping all metadata & consent
-      batch.set(doc(db, 'clientGalleries', newHash), {
-        galleryId: selectedGallery.galleryId,
-        clientName: selectedGallery.clientName,
-        titleFr: selectedGallery.titleFr,
-        titleEn: selectedGallery.titleEn,
-        messageFr: selectedGallery.messageFr,
-        messageEn: selectedGallery.messageEn,
-        active: selectedGallery.active,
-        allowDownload: selectedGallery.allowDownload,
-        publicConsent: selectedGallery.publicConsent,
-        clientFeedback: selectedGallery.clientFeedback,
-        consentUpdatedAt: serverTimestamp(),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      // Copy all photos under new hash
-      for (const p of selectedPhotos) {
-        batch.set(doc(db, 'clientGalleries', newHash, 'photos', p.id), {
-          title: p.title,
-          fileName: p.fileName,
-          imageUrl: p.imageUrl,
-          publicId: p.publicId,
-          downloadCount: p.downloadCount,
-          publicConsent: p.publicConsent,
-          sortOrder: p.sortOrder,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        batch.delete(doc(db, 'clientGalleries', oldHash, 'photos', p.id));
-      }
-      // Update admin metadata mapping
-      batch.update(doc(db, 'clientGalleryCodes', selectedMeta.id), {
-        codeHash: newHash,
-        accessCode: normalized,
-        updatedAt: serverTimestamp(),
-      });
-      // Remove old gallery doc so the old code immediately stops working
-      batch.delete(doc(db, 'clientGalleries', oldHash));
-      await batch.commit();
-
-      const updatedMeta = { ...selectedMeta, codeHash: newHash, accessCode: normalized };
-      setSelectedMeta(updatedMeta);
-      setNotice(
-        lang === 'fr'
-          ? `Nouveau code actif : ${normalized} (l’ancien code est désactivé).`
-          : `New active code: ${normalized} (old code revoked).`
-      );
-      await onRefresh();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'clientGalleries');
-    } finally {
-      setRotatingCode(false);
-    }
-  };
-
-  const handleDeleteGallery = async (meta: ClientGalleryAdminMeta) => {
-    try {
-      const photosSnap = await getDocs(collection(db, 'clientGalleries', meta.codeHash, 'photos'));
-      const batch = writeBatch(db);
-      for (const d of photosSnap.docs) {
-        batch.delete(d.ref);
-      }
-      batch.delete(doc(db, 'clientGalleries', meta.codeHash));
-      batch.delete(doc(db, 'clientGalleryCodes', meta.id));
-      await batch.commit();
-
-      if (selectedMeta?.id === meta.id) {
-        setSelectedMeta(null);
-        setSelectedGallery(null);
-        setSelectedPhotos([]);
-      }
-      await onRefresh();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `clientGalleries/${meta.codeHash}`);
-    }
-  };
-
-  const handleUploadClientPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleUploadPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setUploadingPhoto(true);
+    setUploading(true);
     setNotice('');
     try {
       const res = await uploadSignedToCloudinary(file, 'portfolio', 'image');
-      setPhotoUrl(res.secureUrl);
-      setPhotoPublicId(res.publicId);
-      setPhotoFileName(clampString(file.name, LIMITS.fileName));
-      if (!photoTitle) {
-        setPhotoTitle(clampString(file.name.replace(/\.[^.]+$/, ''), LIMITS.photoTitle));
+      setImageUrl(res.secureUrl);
+      setPublicId(res.publicId);
+      setFileName(clampString(file.name, LIMITS.fileName));
+      if (!title.trim()) {
+        setTitle(clampString(file.name.replace(/\.[^.]+$/, ''), LIMITS.photoTitle));
       }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
-      setUploadingPhoto(false);
+      setUploading(false);
       e.target.value = '';
     }
   };
 
   const handleAddPhoto = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedMeta) return;
-    if (!isSafeAssetUrl(photoUrl)) {
+    setNotice('');
+
+    if (!isSafeAssetUrl(imageUrl)) {
       setNotice(
         lang === 'fr'
           ? 'URL invalide (utilisez https://... ou /assets/...).'
@@ -380,58 +133,199 @@ export function AdminClientSpaceTab({
       );
       return;
     }
-    setAddingPhoto(true);
-    setNotice('');
+
+    const normalizedCode = normalizeAccessCode(accessCode);
+    if (!ACCESS_CODE_REGEX.test(normalizedCode)) {
+      setNotice(
+        lang === 'fr'
+          ? 'Le code doit contenir 4 à 32 caractères (lettres, chiffres, tirets).'
+          : 'Code must be 4–32 characters (letters, numbers, hyphens).'
+      );
+      return;
+    }
+
+    setAdding(true);
     try {
-      const photoRef = doc(collection(db, 'clientGalleries', selectedMeta.codeHash, 'photos'));
-      const title = clampString(photoTitle || 'Photo', LIMITS.photoTitle);
-      const fileName = clampString(
-        photoFileName || `${title.replace(/[^a-zA-Z0-9_-]/g, '_')}.jpg`,
+      const photoRef = doc(collection(db, 'clientPhotos'));
+      const photoId = photoRef.id;
+      const codeHash = await sha256Hex(`${photoId}:${normalizedCode}`);
+
+      const safeTitle = clampString(title || 'Photo client', LIMITS.photoTitle);
+      const safeClient = clampString(clientName, LIMITS.clientName);
+      const safeFile = clampString(
+        fileName || `${safeTitle.replace(/[^a-zA-Z0-9_-]/g, '_')}.jpg`,
         LIMITS.fileName
       );
-      const payload = {
-        title,
-        fileName,
-        imageUrl: clampString(photoUrl, LIMITS.photoUrl),
-        publicId: clampString(photoPublicId, LIMITS.publicId),
+      const safeUrl = clampString(imageUrl, LIMITS.photoUrl);
+      const safePublicId = clampString(publicId, LIMITS.publicId);
+      const sortOrder = clientPhotos.length + 1;
+
+      const batch = writeBatch(db);
+      // 1. Public metadata (NO imageUrl, NO accessCode)
+      batch.set(photoRef, {
+        title: safeTitle,
+        clientName: safeClient,
+        fileName: safeFile,
+        active: true,
+        allowDownload,
         downloadCount: 0,
-        publicConsent: 'pending' as PublicConsent,
-        sortOrder: selectedPhotos.length + 1,
+        publicConsent: 'pending',
+        sortOrder,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      };
-      await setDoc(photoRef, payload);
-      setPhotoTitle('');
-      setPhotoUrl('');
-      setPhotoFileName('');
-      setPhotoPublicId('');
-      await openGallery(selectedMeta);
+      });
+      // 2. Secret unlock payload keyed by SHA-256(photoId:accessCode)
+      batch.set(doc(db, 'clientPhotoUnlocks', codeHash), {
+        photoId,
+        title: safeTitle,
+        clientName: safeClient,
+        fileName: safeFile,
+        imageUrl: safeUrl,
+        publicId: safePublicId,
+        active: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      // 3. Admin-only record keeping readable code & imageUrl
+      batch.set(doc(db, 'clientPhotoAdmin', photoId), {
+        codeHash,
+        accessCode: normalizedCode,
+        title: safeTitle,
+        clientName: safeClient,
+        fileName: safeFile,
+        imageUrl: safeUrl,
+        publicId: safePublicId,
+        active: true,
+        allowDownload,
+        sortOrder,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+
+      setTitle('');
+      setClientName('');
+      setImageUrl('');
+      setFileName('');
+      setPublicId('');
+      setAccessCode(generateAccessCode());
+      setNotice(
+        lang === 'fr'
+          ? `Photo ajoutée ! Code à transmettre au client : ${normalizedCode}`
+          : `Photo added! Share this code with your client: ${normalizedCode}`
+      );
+      await onRefresh();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `clientGalleries/${selectedMeta.codeHash}/photos`);
+      handleFirestoreError(err, OperationType.CREATE, 'clientPhotos');
     } finally {
-      setAddingPhoto(false);
+      setAdding(false);
     }
   };
 
-  const handleDeletePhoto = async (photo: ClientPhotoItem) => {
-    if (!selectedMeta) return;
+  const handleToggleFlag = async (
+    photo: ClientPhotoAdminRecord,
+    field: 'active' | 'allowDownload'
+  ) => {
+    const nextVal = !photo[field];
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'clientPhotos', photo.id), {
+        [field]: nextVal,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'clientPhotoAdmin', photo.id), {
+        [field]: nextVal,
+        updatedAt: serverTimestamp(),
+      });
+      if (field === 'active') {
+        batch.update(doc(db, 'clientPhotoUnlocks', photo.codeHash), {
+          active: nextVal,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      await onRefresh();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `clientPhotos/${photo.id}`);
+    }
+  };
+
+  const handleSaveNewCode = async (photo: ClientPhotoAdminRecord) => {
+    const normalized = normalizeAccessCode(codeDraft);
+    if (!ACCESS_CODE_REGEX.test(normalized)) {
+      setNotice(
+        lang === 'fr'
+          ? 'Code invalide (4 à 32 caractères : lettres, chiffres, tirets).'
+          : 'Invalid code (4–32 chars: letters, numbers, hyphens).'
+      );
+      return;
+    }
+    if (normalized === photo.accessCode) {
+      setEditingCodeId(null);
+      return;
+    }
+
+    setSavingCodeId(photo.id);
+    setNotice('');
+    try {
+      const newHash = await sha256Hex(`${photo.id}:${normalized}`);
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'clientPhotoUnlocks', newHash), {
+        photoId: photo.id,
+        title: photo.title,
+        clientName: photo.clientName,
+        fileName: photo.fileName,
+        imageUrl: photo.imageUrl,
+        publicId: photo.publicId,
+        active: photo.active,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'clientPhotoAdmin', photo.id), {
+        codeHash: newHash,
+        accessCode: normalized,
+        updatedAt: serverTimestamp(),
+      });
+      batch.delete(doc(db, 'clientPhotoUnlocks', photo.codeHash));
+      await batch.commit();
+
+      setEditingCodeId(null);
+      setNotice(
+        lang === 'fr'
+          ? `Nouveau code pour « ${photo.title} » : ${normalized} (l’ancien ne fonctionne plus).`
+          : `Updated code for "${photo.title}": ${normalized} (old code revoked).`
+      );
+      await onRefresh();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `clientPhotoUnlocks/${photo.id}`);
+    } finally {
+      setSavingCodeId(null);
+    }
+  };
+
+  const handleDeletePhoto = async (photo: ClientPhotoAdminRecord) => {
     try {
       if (photo.publicId && cloudinaryConfigured) {
         await destroyCloudinaryAsset(photo.publicId, 'image').catch(() => undefined);
       }
-      await deleteDoc(doc(db, 'clientGalleries', selectedMeta.codeHash, 'photos', photo.id));
-      await openGallery(selectedMeta);
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'clientPhotos', photo.id));
+      batch.delete(doc(db, 'clientPhotoUnlocks', photo.codeHash));
+      batch.delete(doc(db, 'clientPhotoAdmin', photo.id));
+      await batch.commit();
+      await onRefresh();
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `clientGalleries/${selectedMeta.codeHash}/photos/${photo.id}`);
+      handleFirestoreError(err, OperationType.DELETE, `clientPhotos/${photo.id}`);
     }
   };
 
-  const handlePublishToPortfolio = async (photo: ClientPhotoItem) => {
+  const handlePublishToPortfolio = async (photo: ClientPhotoAdminRecord) => {
     if (photo.publicConsent !== 'yes') return;
     setPublishingId(photo.id);
     try {
       const newRef = doc(collection(db, 'photos'));
-      await setDoc(newRef, {
+      const batch = writeBatch(db);
+      batch.set(newRef, {
         titleFr: clampString(photo.title, LIMITS.photoTitle),
         titleEn: clampString(photo.title, LIMITS.photoTitle),
         category: 'editorial' as PhotoCategory,
@@ -450,6 +344,7 @@ export function AdminClientSpaceTab({
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      await batch.commit();
       setNotice(
         lang === 'fr'
           ? `« ${photo.title} » a été ajoutée au portfolio public.`
@@ -465,89 +360,115 @@ export function AdminClientSpaceTab({
 
   return (
     <div className="space-y-8">
+      <div className="p-4 rounded-md border border-[#235347] bg-[#051F20]/70 text-xs text-[#8EB69B] leading-relaxed flex items-start gap-2.5">
+        <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[#8EB69B]" aria-hidden="true" />
+        <p>
+          {lang === 'fr'
+            ? 'L’Espace client est ouvert sans mot de passe global. Chaque photo ajoutée ici possède son propre code : le client voit la carte verrouillée, saisit le code que vous lui donnez, puis ouvre et télécharge sa photo.'
+            : 'The Client Space is open with no global password. Each photo added here has its own code: the client sees the locked card, enters the code you share, and then views and downloads the photo.'}
+        </p>
+      </div>
+
       {notice && (
-        <div role="status" className="p-4 rounded border border-[#235347] bg-[#051F20] text-xs text-[#DAF1DE]">
+        <div
+          role="status"
+          className="p-4 rounded border border-[#8EB69B]/50 bg-[#0B2B26] text-xs text-[#DAF1DE]"
+        >
           {notice}
         </div>
       )}
 
-      {/* Create Gallery Form */}
+      {/* Add Photo with Per-Photo Code Form */}
       <form
-        onSubmit={handleCreateGallery}
-        className="p-6 rounded-md bg-[#051F20] border border-[#163832] space-y-4"
+        onSubmit={handleAddPhoto}
+        className="p-6 rounded-md bg-[#051F20] border border-[#163832] space-y-5"
       >
         <h2 className="font-display text-2xl font-semibold text-[#DAF1DE] flex items-center gap-2">
           <Plus className="w-5 h-5 text-[#8EB69B]" aria-hidden="true" />
-          {lang === 'fr' ? 'Créer une galerie client privée' : 'Create a private client gallery'}
+          {lang === 'fr' ? 'Ajouter une photo avec son code' : 'Add a photo with its own code'}
         </h2>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <input
-            type="text"
-            required
-            maxLength={LIMITS.clientName}
-            value={clientName}
-            onChange={(e) => setClientName(e.target.value)}
-            placeholder={lang === 'fr' ? 'Nom du client *' : 'Client name *'}
-            className="min-h-[42px] px-3 bg-[#0A0A0A] border border-[#163832] rounded text-sm text-[#DAF1DE]"
-          />
-          <input
-            type="text"
-            required
-            maxLength={LIMITS.galleryTitle}
-            value={titleFr}
-            onChange={(e) => setTitleFr(e.target.value)}
-            placeholder={lang === 'fr' ? 'Titre (FR) — ex. Mariage Marie & Paul *' : 'Title (FR) *'}
-            className="min-h-[42px] px-3 bg-[#0A0A0A] border border-[#163832] rounded text-sm text-[#DAF1DE]"
-          />
-          <input
-            type="text"
-            maxLength={LIMITS.galleryTitle}
-            value={titleEn}
-            onChange={(e) => setTitleEn(e.target.value)}
-            placeholder={lang === 'fr' ? 'Titre (EN, optionnel)' : 'Title (EN, optional)'}
-            className="min-h-[42px] px-3 bg-[#0A0A0A] border border-[#163832] rounded text-sm text-[#DAF1DE]"
-          />
-        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <input
             type="text"
-            maxLength={LIMITS.galleryMessage}
-            value={messageFr}
-            onChange={(e) => setMessageFr(e.target.value)}
-            placeholder={lang === 'fr' ? 'Message personnel au client (FR)' : 'Personal note (FR)'}
-            className="min-h-[42px] px-3 bg-[#0A0A0A] border border-[#163832] rounded text-sm text-[#DAF1DE]"
+            required
+            maxLength={LIMITS.photoTitle}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={lang === 'fr' ? 'Titre de la photo *' : 'Photo title *'}
+            className="min-h-[42px] px-3 bg-[#0A0A0A] border border-[#163832] focus:border-[#8EB69B] rounded text-sm text-[#DAF1DE] outline-none"
           />
           <input
             type="text"
-            maxLength={LIMITS.galleryMessage}
-            value={messageEn}
-            onChange={(e) => setMessageEn(e.target.value)}
-            placeholder={lang === 'fr' ? 'Message personnel (EN, optionnel)' : 'Personal note (EN)'}
-            className="min-h-[42px] px-3 bg-[#0A0A0A] border border-[#163832] rounded text-sm text-[#DAF1DE]"
+            maxLength={LIMITS.clientName}
+            value={clientName}
+            onChange={(e) => setClientName(e.target.value)}
+            placeholder={lang === 'fr' ? 'Nom du client (optionnel)' : 'Client name (optional)'}
+            className="min-h-[42px] px-3 bg-[#0A0A0A] border border-[#163832] focus:border-[#8EB69B] rounded text-sm text-[#DAF1DE] outline-none"
           />
         </div>
 
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+          <input
+            type="text"
+            required
+            maxLength={LIMITS.photoUrl}
+            value={imageUrl}
+            onChange={(e) => {
+              setImageUrl(e.target.value);
+              setPublicId('');
+            }}
+            placeholder={
+              lang === 'fr'
+                ? 'URL de la photo (https://... ou /assets/...) *'
+                : 'Photo URL (https://... or /assets/...) *'
+            }
+            className="flex-1 min-h-[42px] px-3 bg-[#0A0A0A] border border-[#163832] focus:border-[#8EB69B] rounded text-sm text-[#DAF1DE] outline-none"
+          />
+          {cloudinaryConfigured && (
+            <label className="min-h-[42px] px-4 py-2 rounded border border-[#235347] bg-[#0B2B26] text-xs font-medium text-[#DAF1DE] inline-flex items-center justify-center gap-2 cursor-pointer hover:border-[#8EB69B] shrink-0">
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              {uploading
+                ? lang === 'fr'
+                  ? 'Envoi...'
+                  : 'Uploading...'
+                : lang === 'fr'
+                  ? 'Importer Cloudinary'
+                  : 'Upload Cloudinary'}
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => void handleUploadPhoto(e)}
+                className="sr-only"
+              />
+            </label>
+          )}
+        </div>
+
         <div className="flex flex-wrap items-end gap-4">
-          <div className="space-y-1 flex-1 min-w-[220px]">
-            <label htmlFor="new-gallery-code" className="block text-xs text-[#8EB69B]">
-              {lang === 'fr' ? 'Code d’accès attribué' : 'Assigned access code'}
+          <div className="space-y-1 flex-1 min-w-[230px]">
+            <label htmlFor="new-photo-code" className="text-xs text-[#8EB69B] flex items-center gap-1.5">
+              <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+              {lang === 'fr'
+                ? 'Code / mot de passe pour ouvrir cette photo *'
+                : 'Code / password to open this photo *'}
             </label>
             <div className="flex gap-2">
               <input
-                id="new-gallery-code"
+                id="new-photo-code"
                 type="text"
                 required
+                minLength={LIMITS.accessCodeMin}
                 maxLength={LIMITS.accessCodeMax}
                 value={accessCode}
                 onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-                className="flex-1 min-h-[42px] px-3 bg-[#0A0A0A] border border-[#235347] rounded text-sm font-mono tracking-wider text-[#DAF1DE]"
+                placeholder="EX: MARIE2026"
+                className="flex-1 min-h-[42px] px-3 bg-[#0A0A0A] border border-[#235347] focus:border-[#8EB69B] rounded text-sm font-mono tracking-wider text-[#DAF1DE] outline-none"
               />
               <button
                 type="button"
                 onClick={() => setAccessCode(generateAccessCode())}
-                title={lang === 'fr' ? 'Générer un nouveau code' : 'Generate new code'}
+                title={lang === 'fr' ? 'Générer un code' : 'Generate code'}
                 className="min-h-[42px] px-3 rounded border border-[#163832] bg-[#0B2B26] text-[#8EB69B] hover:text-[#DAF1DE] cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
@@ -562,329 +483,215 @@ export function AdminClientSpaceTab({
               onChange={(e) => setAllowDownload(e.target.checked)}
               className="accent-[#8EB69B]"
             />
-            {lang === 'fr' ? 'Autoriser le téléchargement' : 'Allow downloads'}
+            {lang === 'fr' ? 'Téléchargement autorisé' : 'Allow download'}
           </label>
 
           <button
             type="submit"
-            disabled={creating}
+            disabled={adding || uploading}
             className="min-h-[42px] px-5 py-2 rounded bg-[#DAF1DE] text-[#0A0A0A] hover:bg-[#8EB69B] disabled:opacity-60 text-sm font-medium cursor-pointer"
           >
-            {creating
+            {adding
               ? lang === 'fr'
-                ? 'Création...'
-                : 'Creating...'
+                ? 'Ajout...'
+                : 'Adding...'
               : lang === 'fr'
-                ? 'Créer la galerie'
-                : 'Create gallery'}
+                ? 'Ajouter la photo'
+                : 'Add photo'}
           </button>
         </div>
       </form>
 
-      {/* Gallery list + detail */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-5 space-y-3">
-          <h3 className="text-xs uppercase tracking-wider text-[#8EB69B]">
-            {lang === 'fr' ? `Galeries créées (${galleries.length})` : `Galleries (${galleries.length})`}
-          </h3>
-          {galleries.length === 0 ? (
-            <p className="p-6 rounded border border-dashed border-[#163832] text-xs text-[#8EB69B]">
-              {lang === 'fr'
-                ? 'Aucune galerie privée créée pour le moment.'
-                : 'No private galleries created yet.'}
-            </p>
-          ) : (
-            galleries.map((g) => {
-              const selected = selectedMeta?.id === g.id;
+      {/* Photos Grid */}
+      <div className="space-y-4">
+        <h3 className="text-xs uppercase tracking-wider text-[#8EB69B]">
+          {lang === 'fr'
+            ? `Photos dans l’espace client (${clientPhotos.length})`
+            : `Photos in client space (${clientPhotos.length})`}
+        </h3>
+
+        {clientPhotos.length === 0 ? (
+          <p className="p-8 rounded-md border border-dashed border-[#163832] text-center text-sm text-[#8EB69B]">
+            {lang === 'fr'
+              ? 'Aucune photo client ajoutée pour le moment.'
+              : 'No client photos added yet.'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {clientPhotos.map((p) => {
+              const isEditingCode = editingCodeId === p.id;
               return (
-                <div
-                  key={g.id}
-                  className={`p-4 rounded-md border space-y-3 transition-colors ${
-                    selected
-                      ? 'border-[#8EB69B] bg-[#0B2B26]'
-                      : 'border-[#163832] bg-[#051F20] hover:border-[#235347]'
-                  }`}
+                <article
+                  key={p.id}
+                  className="rounded-md border border-[#163832] bg-[#051F20] overflow-hidden flex flex-col"
                 >
-                  <button
-                    type="button"
-                    onClick={() => void openGallery(g)}
-                    className="w-full text-left space-y-1 cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-display text-xl font-semibold text-[#DAF1DE] truncate">
-                        {g.clientName}
-                      </p>
-                      <span
-                        className={`text-[11px] px-2 py-0.5 rounded ${
-                          g.active ? 'bg-[#235347] text-[#DAF1DE]' : 'bg-[#0A0A0A] text-[#8EB69B]'
-                        }`}
-                      >
-                        {g.active ? (lang === 'fr' ? 'Actif' : 'Active') : (lang === 'fr' ? 'Inactif' : 'Disabled')}
+                  <div className="aspect-[4/3] w-full bg-[#0A0A0A] overflow-hidden relative">
+                    <img
+                      src={optimizeCloudinaryUrl(p.imageUrl, 600)}
+                      alt={p.title}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-top"
+                    />
+                    {!p.active && (
+                      <span className="absolute top-2 right-2 px-2 py-0.5 rounded bg-amber-950/80 border border-amber-400/50 text-amber-200 text-[10px] font-medium">
+                        {lang === 'fr' ? 'Masquée' : 'Hidden'}
                       </span>
-                    </div>
-                    <p className="text-xs text-[#8EB69B] truncate">
-                      {lang === 'fr' ? g.titleFr : g.titleEn}
-                    </p>
-                  </button>
-
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#163832]">
-                    <span className="font-mono text-xs text-[#DAF1DE] tracking-wider">
-                      {g.accessCode}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyCode(g.accessCode, g.id)}
-                        className="px-2.5 py-1 rounded border border-[#235347] text-[11px] text-[#DAF1DE] hover:bg-[#163832] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        {copiedId === g.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                        {copiedId === g.id ? (lang === 'fr' ? 'Copié' : 'Copied') : (lang === 'fr' ? 'Copier' : 'Copy')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteGallery(g)}
-                        aria-label={lang === 'fr' ? 'Supprimer la galerie' : 'Delete gallery'}
-                        className="p-1.5 rounded text-red-300/80 hover:text-red-200 hover:bg-red-950/40 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    )}
                   </div>
-                </div>
-              );
-            })
-          )}
-        </div>
 
-        {/* Selected Gallery Manager */}
-        <div className="lg:col-span-7">
-          {loadingGallery ? (
-            <div className="p-8 rounded-md bg-[#051F20] border border-[#163832] text-sm text-[#8EB69B]">
-              {lang === 'fr' ? 'Chargement de la galerie...' : 'Loading gallery...'}
-            </div>
-          ) : !selectedMeta || !selectedGallery ? (
-            <div className="p-8 rounded-md bg-[#051F20]/50 border border-dashed border-[#163832] text-sm text-[#8EB69B]">
-              {lang === 'fr'
-                ? 'Sélectionnez une galerie à gauche pour gérer son code, ses paramètres, ses photos et l’accord de publication du client.'
-                : 'Select a gallery on the left to manage its code, settings, photos, and client publication consent.'}
-            </div>
-          ) : (
-            <div className="p-6 rounded-md bg-[#051F20] border border-[#163832] space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#163832] pb-4">
-                <div className="space-y-1">
-                  <h3 className="font-display text-3xl font-semibold text-[#DAF1DE]">
-                    {selectedGallery.clientName}
-                  </h3>
-                  <p className="text-xs text-[#8EB69B]">
-                    {lang === 'fr' ? selectedGallery.titleFr : selectedGallery.titleEn}
-                  </p>
-                </div>
-                <ConsentBadge value={selectedGallery.publicConsent} lang={lang} />
-              </div>
-
-              {selectedGallery.clientFeedback && (
-                <p className="p-3 rounded bg-[#0A0A0A]/70 border border-[#163832] text-xs text-[#DAF1DE]/85">
-                  <strong className="text-[#8EB69B] mr-1">
-                    {lang === 'fr' ? 'Remarque client :' : 'Client note:'}
-                  </strong>
-                  {selectedGallery.clientFeedback}
-                </p>
-              )}
-
-              {/* Settings & Code Rotation */}
-              <div className="space-y-4 border-b border-[#163832] pb-5">
-                <div className="flex flex-wrap gap-4 text-xs">
-                  <label className="inline-flex items-center gap-2 text-[#DAF1DE] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedGallery.active}
-                      onChange={() => void handleToggleGalleryFlag('active')}
-                      className="accent-[#8EB69B]"
-                    />
-                    {lang === 'fr' ? 'Accès galerie activé' : 'Gallery access active'}
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-[#DAF1DE] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedGallery.allowDownload}
-                      onChange={() => void handleToggleGalleryFlag('allowDownload')}
-                      className="accent-[#8EB69B]"
-                    />
-                    {lang === 'fr' ? 'Téléchargements autorisés' : 'Downloads enabled'}
-                  </label>
-                </div>
-
-                <form onSubmit={handleRotateAccessCode} className="flex flex-wrap items-end gap-3">
-                  <div className="flex-1 min-w-[200px] space-y-1">
-                    <label htmlFor="rotate-code" className="text-xs text-[#8EB69B] flex items-center gap-1.5">
-                      <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                      {lang === 'fr' ? 'Changer le code d’accès' : 'Change access code'}
-                    </label>
-                    <input
-                      id="rotate-code"
-                      type="text"
-                      maxLength={LIMITS.accessCodeMax}
-                      value={newCodeDraft}
-                      onChange={(e) => setNewCodeDraft(e.target.value.toUpperCase())}
-                      className="w-full min-h-[40px] px-3 bg-[#0A0A0A] border border-[#235347] rounded text-sm font-mono tracking-wider text-[#DAF1DE]"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setNewCodeDraft(generateAccessCode())}
-                    className="min-h-[40px] px-3 rounded border border-[#163832] bg-[#0B2B26] text-xs text-[#DAF1DE] cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={rotatingCode || newCodeDraft === selectedMeta.accessCode}
-                    className="min-h-[40px] px-4 rounded bg-[#235347] hover:bg-[#8EB69B] text-[#DAF1DE] hover:text-[#0A0A0A] disabled:opacity-50 text-xs font-medium cursor-pointer"
-                  >
-                    {rotatingCode
-                      ? lang === 'fr'
-                        ? 'Mise à jour...'
-                        : 'Updating...'
-                      : lang === 'fr'
-                        ? 'Appliquer le nouveau code'
-                        : 'Update code'}
-                  </button>
-                </form>
-              </div>
-
-              {/* Add Photo to Client Gallery */}
-              <form onSubmit={handleAddPhoto} className="space-y-3 border-b border-[#163832] pb-5">
-                <h4 className="text-xs uppercase tracking-wider text-[#8EB69B]">
-                  {lang === 'fr' ? 'Ajouter une photo à livrer' : 'Add a deliverable photo'}
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    required
-                    maxLength={LIMITS.photoTitle}
-                    value={photoTitle}
-                    onChange={(e) => setPhotoTitle(e.target.value)}
-                    placeholder={lang === 'fr' ? 'Titre de la photo *' : 'Photo title *'}
-                    className="min-h-[40px] px-3 bg-[#0A0A0A] border border-[#163832] rounded text-sm text-[#DAF1DE]"
-                  />
-                  <input
-                    type="text"
-                    required
-                    maxLength={LIMITS.photoUrl}
-                    value={photoUrl}
-                    onChange={(e) => setPhotoUrl(e.target.value)}
-                    placeholder="https://... ou /assets/..."
-                    className="min-h-[40px] px-3 bg-[#0A0A0A] border border-[#163832] rounded text-sm text-[#DAF1DE]"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  {cloudinaryConfigured && (
-                    <label className="min-h-[38px] px-3.5 py-2 rounded border border-[#235347] bg-[#0B2B26] text-xs font-medium text-[#DAF1DE] inline-flex items-center gap-2 cursor-pointer hover:border-[#8EB69B]">
-                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                      {uploadingPhoto
-                        ? lang === 'fr'
-                          ? 'Envoi...'
-                          : 'Uploading...'
-                        : lang === 'fr'
-                          ? 'Envoyer via Cloudinary'
-                          : 'Upload via Cloudinary'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => void handleUploadClientPhoto(e)}
-                        className="sr-only"
-                      />
-                    </label>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={addingPhoto}
-                    className="min-h-[38px] px-4 py-2 rounded bg-[#DAF1DE] text-[#0A0A0A] hover:bg-[#8EB69B] text-xs font-medium cursor-pointer"
-                  >
-                    {addingPhoto
-                      ? lang === 'fr'
-                        ? 'Ajout...'
-                        : 'Adding...'
-                      : lang === 'fr'
-                        ? 'Ajouter cette photo'
-                        : 'Add photo'}
-                  </button>
-                </div>
-              </form>
-
-              {/* Photos List */}
-              <div className="space-y-3">
-                <h4 className="text-xs uppercase tracking-wider text-[#8EB69B]">
-                  {lang === 'fr'
-                    ? `Photos livrées (${selectedPhotos.length})`
-                    : `Deliverable photos (${selectedPhotos.length})`}
-                </h4>
-                {selectedPhotos.length === 0 ? (
-                  <p className="text-xs text-[#8EB69B]">
-                    {lang === 'fr'
-                      ? 'Aucune photo dans cette galerie.'
-                      : 'No photos in this gallery yet.'}
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {selectedPhotos.map((p) => (
-                      <div
-                        key={p.id}
-                        className="rounded border border-[#163832] bg-[#0A0A0A]/70 overflow-hidden flex flex-col"
-                      >
-                        <div className="aspect-[4/3] w-full bg-[#0A0A0A] overflow-hidden">
-                          <img
-                            src={optimizeCloudinaryUrl(p.imageUrl, 500)}
-                            alt={p.title}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover object-top"
-                          />
-                        </div>
-                        <div className="p-3 space-y-2 text-xs">
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="font-medium text-[#DAF1DE] truncate">{p.title}</p>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeletePhoto(p)}
-                              aria-label={lang === 'fr' ? 'Supprimer' : 'Delete'}
-                              className="text-red-300/80 hover:text-red-200 cursor-pointer shrink-0"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#8EB69B] tabular-nums">
-                              {p.downloadCount} {lang === 'fr' ? 'téléch.' : 'dl'}
-                            </span>
-                            <ConsentBadge value={p.publicConsent} lang={lang} />
-                          </div>
-                          {p.publicConsent === 'yes' && (
-                            <button
-                              type="button"
-                              disabled={publishingId === p.id}
-                              onClick={() => void handlePublishToPortfolio(p)}
-                              className="w-full min-h-[34px] px-2.5 py-1 rounded bg-[#235347] hover:bg-[#8EB69B] text-[#DAF1DE] hover:text-[#0A0A0A] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                            >
-                              <Share2 className="w-3 h-3" aria-hidden="true" />
-                              {publishingId === p.id
-                                ? lang === 'fr'
-                                  ? 'Publication...'
-                                  : 'Publishing...'
-                                : lang === 'fr'
-                                  ? 'Publier au portfolio'
-                                  : 'Publish to portfolio'}
-                            </button>
+                  <div className="p-4 space-y-3 flex-1 flex flex-col justify-between text-xs">
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h4 className="font-display text-xl font-semibold text-[#DAF1DE] truncate">
+                            {p.title}
+                          </h4>
+                          {p.clientName && (
+                            <p className="text-[#8EB69B] truncate">{p.clientName}</p>
                           )}
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeletePhoto(p)}
+                          aria-label={lang === 'fr' ? 'Supprimer' : 'Delete'}
+                          className="p-1.5 rounded text-red-300/80 hover:text-red-200 hover:bg-red-950/40 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                    ))}
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#8EB69B] tabular-nums">
+                          {p.downloadCount} {lang === 'fr' ? 'téléch.' : 'dl'}
+                        </span>
+                        <ConsentBadge value={p.publicConsent} lang={lang} />
+                      </div>
+
+                      {/* Code box */}
+                      <div className="p-2.5 rounded border border-[#235347] bg-[#0A0A0A]/80 space-y-2">
+                        {!isEditingCode ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs text-[#DAF1DE] tracking-wider truncate">
+                              {p.accessCode}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyCode(p.accessCode, p.id)}
+                                className="px-2 py-1 rounded border border-[#235347] text-[10px] text-[#DAF1DE] hover:bg-[#163832] inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                {copiedId === p.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                {copiedId === p.id
+                                  ? lang === 'fr'
+                                    ? 'Copié'
+                                    : 'Copied'
+                                  : lang === 'fr'
+                                    ? 'Copier'
+                                    : 'Copy'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCodeId(p.id);
+                                  setCodeDraft(p.accessCode);
+                                }}
+                                className="px-2 py-1 rounded border border-[#163832] text-[10px] text-[#8EB69B] hover:text-[#DAF1DE] cursor-pointer"
+                              >
+                                {lang === 'fr' ? 'Modifier' : 'Edit'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="flex gap-1.5">
+                              <input
+                                type="text"
+                                maxLength={LIMITS.accessCodeMax}
+                                value={codeDraft}
+                                onChange={(e) => setCodeDraft(e.target.value.toUpperCase())}
+                                className="flex-1 min-h-[32px] px-2 bg-[#051F20] border border-[#235347] rounded font-mono text-xs text-[#DAF1DE]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setCodeDraft(generateAccessCode())}
+                                className="px-2 rounded border border-[#163832] bg-[#0B2B26] text-[#8EB69B] cursor-pointer"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <div className="flex gap-1.5 justify-end">
+                              <button
+                                type="button"
+                                onClick={() => setEditingCodeId(null)}
+                                className="px-2.5 py-1 rounded text-[10px] text-[#8EB69B] cursor-pointer"
+                              >
+                                {lang === 'fr' ? 'Annuler' : 'Cancel'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingCodeId === p.id}
+                                onClick={() => void handleSaveNewCode(p)}
+                                className="px-2.5 py-1 rounded bg-[#DAF1DE] text-[#0A0A0A] text-[10px] font-medium cursor-pointer"
+                              >
+                                {savingCodeId === p.id
+                                  ? '...'
+                                  : lang === 'fr'
+                                    ? 'Enregistrer'
+                                    : 'Save'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-[#163832]">
+                      <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                        <label className="inline-flex items-center gap-1.5 text-[#DAF1DE] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={p.active}
+                            onChange={() => void handleToggleFlag(p, 'active')}
+                            className="accent-[#8EB69B]"
+                          />
+                          {lang === 'fr' ? 'Visible' : 'Visible'}
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-[#DAF1DE] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={p.allowDownload}
+                            onChange={() => void handleToggleFlag(p, 'allowDownload')}
+                            className="accent-[#8EB69B]"
+                          />
+                          {lang === 'fr' ? 'Téléchargeable' : 'Downloadable'}
+                        </label>
+                      </div>
+
+                      {p.publicConsent === 'yes' && (
+                        <button
+                          type="button"
+                          disabled={publishingId === p.id}
+                          onClick={() => void handlePublishToPortfolio(p)}
+                          className="w-full min-h-[34px] px-2.5 py-1 rounded bg-[#235347] hover:bg-[#8EB69B] text-[#DAF1DE] hover:text-[#0A0A0A] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Share2 className="w-3 h-3" aria-hidden="true" />
+                          {publishingId === p.id
+                            ? lang === 'fr'
+                              ? 'Publication...'
+                              : 'Publishing...'
+                            : lang === 'fr'
+                              ? 'Publier au portfolio'
+                              : 'Publish to portfolio'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

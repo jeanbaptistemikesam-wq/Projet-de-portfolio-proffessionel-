@@ -41,7 +41,7 @@ export const LIMITS = {
   galleryTitle: 160,
   galleryMessage: 1000,
   clientFeedback: 600,
-  accessCodeMin: 6,
+  accessCodeMin: 4,
   accessCodeMax: 32,
   notifDetail: 300,
   reviewAuthorMin: 2,
@@ -56,7 +56,7 @@ export const SLUG_REGEX = /^[a-z0-9-]+$/;
 export const SAFE_HTTPS_REGEX = /^https:\/\/.*$/;
 export const SAFE_LOCAL_ASSET_REGEX = /^\/assets\/[a-zA-Z0-9_\-/.]+$/;
 export const CODE_HASH_REGEX = /^[a-f0-9]{64}$/;
-export const ACCESS_CODE_REGEX = /^[A-Z0-9][A-Z0-9\-_]{5,31}$/;
+export const ACCESS_CODE_REGEX = /^[A-Z0-9][A-Z0-9\-_]{3,31}$/;
 
 export function isSafeHttpsUrl(url: string, allowEmpty = false): boolean {
   const trimmed = url.trim();

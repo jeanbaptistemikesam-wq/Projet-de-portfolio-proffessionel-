@@ -263,6 +263,61 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["photoId", "authorName", "rating", "comment", "createdAt"]
+    },
+    "ClientLockedPhoto": {
+      "title": "ClientLockedPhoto",
+      "description": "Publicly visible metadata for a client photo without exposing its secret image URL or access code.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "allowDownload": { "type": "boolean" },
+        "downloadCount": { "type": "integer" },
+        "publicConsent": { "type": "string", "enum": ["pending", "yes", "no"] },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "clientName", "fileName", "active", "allowDownload", "downloadCount", "publicConsent", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "ClientPhotoUnlock": {
+      "title": "ClientPhotoUnlock",
+      "description": "Secret image payload for a single client photo, keyed by SHA-256(photoId:accessCode).",
+      "type": "object",
+      "properties": {
+        "photoId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "imageUrl": { "type": "string", "minLength": 8, "maxLength": 500 },
+        "publicId": { "type": "string", "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["photoId", "title", "clientName", "fileName", "imageUrl", "publicId", "active", "createdAt", "updatedAt"]
+    },
+    "ClientPhotoAdmin": {
+      "title": "ClientPhotoAdmin",
+      "description": "Admin-only record holding plaintext access code and image URL for managing per-photo client delivery.",
+      "type": "object",
+      "properties": {
+        "codeHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "accessCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "imageUrl": { "type": "string", "minLength": 8, "maxLength": 500 },
+        "publicId": { "type": "string", "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "allowDownload": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["codeHash", "accessCode", "title", "clientName", "fileName", "imageUrl", "publicId", "active", "allowDownload", "sortOrder", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -329,6 +384,22 @@
     "/clientGalleries/{codeHash}/photos/{photoId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/PhotoComment" },
       "description": "Private comments and ratings on deliverable client gallery photographs."
+    },
+    "/clientPhotos/{photoId}": {
+      "schema": { "$ref": "#/entities/ClientLockedPhoto" },
+      "description": "Publicly listed client photo cards without secret image URLs or access codes."
+    },
+    "/clientPhotos/{photoId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PhotoComment" },
+      "description": "Emoji comments and star ratings attached to each client photo."
+    },
+    "/clientPhotoUnlocks/{codeHash}": {
+      "schema": { "$ref": "#/entities/ClientPhotoUnlock" },
+      "description": "Get-only secret payload containing imageUrl keyed by SHA-256(photoId:accessCode)."
+    },
+    "/clientPhotoAdmin/{photoId}": {
+      "schema": { "$ref": "#/entities/ClientPhotoAdmin" },
+      "description": "Admin-only lookup storing readable per-photo codes and image URLs."
     }
   }
 }
