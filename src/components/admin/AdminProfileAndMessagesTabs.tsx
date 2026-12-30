@@ -1,17 +1,29 @@
-import { deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { Check, FileText, Trash2, Upload } from 'lucide-react';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import { Check, Copy, FileText, Mail, Reply, Send, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { destroyCloudinaryAsset, uploadSignedToCloudinary } from '../../lib/cloudinary';
 import { IDENTITY } from '../../lib/constants';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import {
   clampString,
+  EMAIL_REGEX,
   isSafeAssetUrl,
   isSafeHttpsUrl,
   LIMITS,
   optimizeCloudinaryUrl,
 } from '../../lib/validation';
-import type { ContactMessage, Language, SiteProfile } from '../../types';
+import type { ContactMessage, Language, MessageReply, SiteProfile } from '../../types';
 
 /* -------------------- Portrait, CV & Bio Tab -------------------- */
 export function AdminProfileTab({
@@ -333,6 +345,88 @@ export function AdminMessagesTab({
   messages: ContactMessage[];
   onRefresh: () => Promise<void>;
 }) {
+  const [replyOpenId, setReplyOpenId] = useState<string | null>(null);
+  const [replySubject, setReplySubject] = useState('');
+  const [replyBody, setReplyBody] = useState('');
+  const [replySaving, setReplySaving] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [repliesByMsg, setRepliesByMsg] = useState<Record<string, MessageReply[]>>({});
+  const [statusByMsg, setStatusByMsg] = useState<Record<string, string>>({});
+
+  const loadReplies = async (msgId: string) => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'messages', msgId, 'replies'), orderBy('sentAt', 'desc'), limit(20))
+      );
+      setRepliesByMsg((prev) => ({
+        ...prev,
+        [msgId]: snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<MessageReply, 'id'>),
+        })),
+      }));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, `messages/${msgId}/replies`);
+    }
+  };
+
+  const handleOpenReply = (msg: ContactMessage) => {
+    if (replyOpenId === msg.id) {
+      setReplyOpenId(null);
+      return;
+    }
+    setReplyOpenId(msg.id);
+    setReplySubject(`Re: ${msg.subject}`.slice(0, LIMITS.replySubject));
+    setReplyBody('');
+    if (!repliesByMsg[msg.id]) {
+      void loadReplies(msg.id);
+    }
+  };
+
+  const handleSaveReply = async (e: FormEvent, msg: ContactMessage) => {
+    e.preventDefault();
+    const bodyClean = clampString(replyBody, LIMITS.replyBody);
+    const subjectClean = clampString(replySubject, LIMITS.replySubject);
+    if (!bodyClean) return;
+
+    setReplySaving(true);
+    setStatusByMsg((prev) => ({ ...prev, [msg.id]: '' }));
+    try {
+      const ref = doc(collection(db, 'messages', msg.id, 'replies'));
+      await setDoc(ref, {
+        subject: subjectClean,
+        body: bodyClean,
+        sentAt: serverTimestamp(),
+      });
+      if (!msg.isRead) {
+        await updateDoc(doc(db, 'messages', msg.id), { isRead: true });
+      }
+      setReplyBody('');
+      await Promise.all([loadReplies(msg.id), onRefresh()]);
+      setStatusByMsg((prev) => ({
+        ...prev,
+        [msg.id]:
+          lang === 'fr'
+            ? 'Réponse enregistrée. Cliquez sur « Ouvrir dans mon e-mail » pour l’envoyer directement au client.'
+            : 'Reply saved. Click "Open in email" to send it directly to the client.',
+      }));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `messages/${msg.id}/replies`);
+    } finally {
+      setReplySaving(false);
+    }
+  };
+
+  const handleCopyReply = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
   const handleToggleRead = async (msg: ContactMessage) => {
     try {
       await updateDoc(doc(db, 'messages', msg.id), {
@@ -353,6 +447,15 @@ export function AdminMessagesTab({
     }
   };
 
+  const buildMailtoHref = (email: string, subject: string, body: string) => {
+    if (!EMAIL_REGEX.test(email.trim())) return '#';
+    const params = new URLSearchParams();
+    if (subject.trim()) params.set('subject', subject.trim());
+    if (body.trim()) params.set('body', body.trim());
+    const qs = params.toString();
+    return `mailto:${encodeURIComponent(email.trim())}${qs ? `?${qs}` : ''}`;
+  };
+
   if (messages.length === 0) {
     return (
       <div className="p-8 rounded-md bg-[#051F20] border border-[#163832] text-sm text-[#8EB69B]">
@@ -368,10 +471,12 @@ export function AdminMessagesTab({
           msg.createdAt && typeof msg.createdAt.toDate === 'function'
             ? msg.createdAt.toDate().toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US')
             : '';
+        const isOpen = replyOpenId === msg.id;
+        const msgReplies = repliesByMsg[msg.id] || [];
         return (
           <article
             key={msg.id}
-            className={`p-6 rounded-md border space-y-3 ${
+            className={`p-6 rounded-md border space-y-4 ${
               msg.isRead
                 ? 'bg-[#051F20]/60 border-[#163832]'
                 : 'bg-[#0B2B26] border-[#235347]'
@@ -384,14 +489,25 @@ export function AdminMessagesTab({
                 </h3>
                 <p className="text-xs text-[#8EB69B]">
                   {msg.name} ·{' '}
-                  <a href={`mailto:${msg.email}`} className="underline hover:text-[#DAF1DE]">
+                  <a
+                    href={buildMailtoHref(msg.email, `Re: ${msg.subject}`, '')}
+                    className="underline hover:text-[#DAF1DE]"
+                  >
                     {msg.email}
                   </a>
                   {msg.serviceName ? ` · ${msg.serviceName}` : ''}
                   {dateStr ? ` · ${dateStr}` : ''}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenReply(msg)}
+                  className="min-h-[36px] px-3 text-xs font-medium bg-[#235347] text-[#DAF1DE] hover:bg-[#8EB69B] hover:text-[#0A0A0A] rounded inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Reply className="w-3.5 h-3.5" aria-hidden="true" />
+                  {lang === 'fr' ? 'Répondre' : 'Reply'}
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleToggleRead(msg)}
@@ -412,9 +528,111 @@ export function AdminMessagesTab({
                 </button>
               </div>
             </div>
+
             <p className="text-sm text-[#DAF1DE]/90 leading-relaxed whitespace-pre-line">
               {msg.body}
             </p>
+
+            {isOpen && (
+              <div className="pt-4 border-t border-[#163832] space-y-4">
+                <form onSubmit={(e) => void handleSaveReply(e, msg)} className="space-y-3">
+                  <input
+                    type="text"
+                    value={replySubject}
+                    onChange={(e) => setReplySubject(e.target.value)}
+                    maxLength={LIMITS.replySubject}
+                    placeholder={lang === 'fr' ? 'Objet de la réponse' : 'Reply subject'}
+                    className="w-full min-h-[40px] px-3.5 py-2 bg-[#0A0A0A] border border-[#163832] focus:border-[#8EB69B] rounded text-sm text-[#DAF1DE] outline-none"
+                  />
+                  <textarea
+                    rows={4}
+                    value={replyBody}
+                    onChange={(e) => setReplyBody(e.target.value)}
+                    maxLength={LIMITS.replyBody}
+                    required
+                    placeholder={
+                      lang === 'fr'
+                        ? `Bonjour ${msg.name}, merci pour votre message...`
+                        : `Hello ${msg.name}, thank you for your message...`
+                    }
+                    className="w-full px-3.5 py-2 bg-[#0A0A0A] border border-[#163832] focus:border-[#8EB69B] rounded text-sm text-[#DAF1DE] outline-none"
+                  />
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="submit"
+                      disabled={replySaving || !replyBody.trim()}
+                      className="min-h-[40px] px-4 py-2 text-xs font-medium bg-[#DAF1DE] text-[#0A0A0A] hover:bg-[#8EB69B] disabled:opacity-50 rounded inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                      {replySaving
+                        ? '...'
+                        : lang === 'fr' ? 'Enregistrer la réponse' : 'Save reply'}
+                    </button>
+                    <a
+                      href={buildMailtoHref(msg.email, replySubject, replyBody)}
+                      className="min-h-[40px] px-4 py-2 text-xs font-medium border border-[#235347] text-[#DAF1DE] hover:bg-[#163832] rounded inline-flex items-center gap-1.5"
+                    >
+                      <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                      {lang === 'fr' ? 'Ouvrir dans mon e-mail' : 'Open in email'}
+                    </a>
+                    {replyBody.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyReply(msg.id, replyBody)}
+                        className="min-h-[40px] px-3 py-2 text-xs border border-[#163832] text-[#8EB69B] hover:text-[#DAF1DE] rounded inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        {copiedId === msg.id
+                          ? lang === 'fr' ? 'Copié' : 'Copied'
+                          : lang === 'fr' ? 'Copier' : 'Copy'}
+                      </button>
+                    )}
+                  </div>
+                  {statusByMsg[msg.id] && (
+                    <p role="status" className="text-xs text-[#8EB69B]">
+                      {statusByMsg[msg.id]}
+                    </p>
+                  )}
+                </form>
+
+                {msgReplies.length > 0 && (
+                  <div className="space-y-2 pt-2">
+                    <p className="text-xs font-medium text-[#8EB69B]">
+                      {lang === 'fr'
+                        ? `Réponses enregistrées (${msgReplies.length})`
+                        : `Saved replies (${msgReplies.length})`}
+                    </p>
+                    {msgReplies.map((r) => (
+                      <div
+                        key={r.id}
+                        className="p-3.5 rounded bg-[#0A0A0A]/60 border border-[#163832] space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs text-[#8EB69B]">
+                          <span className="truncate font-medium text-[#DAF1DE]">{r.subject}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <a
+                              href={buildMailtoHref(msg.email, r.subject, r.body)}
+                              className="hover:text-[#DAF1DE] inline-flex items-center gap-1"
+                            >
+                              <Mail className="w-3 h-3" />
+                              {lang === 'fr' ? 'Envoyer' : 'Send'}
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyReply(r.id, r.body)}
+                              className="hover:text-[#DAF1DE] cursor-pointer"
+                            >
+                              {copiedId === r.id ? 'OK' : lang === 'fr' ? 'Copier' : 'Copy'}
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-xs text-[#DAF1DE]/85 whitespace-pre-line">{r.body}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </article>
         );
       })}

@@ -19,11 +19,13 @@ import {
   DEFAULT_EXPERIENCE,
   DEFAULT_PHOTOS,
   DEFAULT_SERVICES,
+  DEFAULT_SITE_THEME,
   IDENTITY,
   OFFICIAL_PORTRAIT_URL,
 } from './lib/constants';
 import { auth, db, handleFirestoreError, isAuthorizedAdmin, OperationType } from './lib/firebase';
 import { UI_TEXT } from './lib/i18n';
+import { isSafeHexColor } from './lib/validation';
 import { AboutPage } from './pages/AboutPage';
 import { AdminPage } from './pages/AdminPage';
 import { BlogPage } from './pages/BlogPage';
@@ -38,6 +40,8 @@ import type {
   AppSettings,
   ArticleItem,
   ClientReviewItem,
+  CustomCategory,
+  CustomLanguageRecord,
   ExperienceItem,
   Language,
   PageRoute,
@@ -45,6 +49,7 @@ import type {
   PhotoItem,
   ServiceItem,
   SiteProfile,
+  SiteTheme,
   TestimonialItem,
 } from './types';
 
@@ -61,10 +66,10 @@ const VALID_ROUTES = new Set<PageRoute>([
   'admin',
 ]);
 
-function readInitialLanguage(): Language {
+function readInitialLangCode(): string {
   try {
     const saved = localStorage.getItem('jm_lang');
-    if (saved === 'en' || saved === 'fr') return saved;
+    if (saved && /^[a-z]{2,5}(-[a-z]{2,4})?$/.test(saved)) return saved;
   } catch {
     // Ignore storage access errors
   }
@@ -77,18 +82,22 @@ function readHashRoute(): PageRoute {
 }
 
 export default function App() {
-  const [lang, setLang] = useState<Language>(readInitialLanguage);
+  const [activeLangCode, setActiveLangCode] = useState<string>(readInitialLangCode);
   const [route, setRoute] = useState<PageRoute>(readHashRoute);
   const [portfolioCategory, setPortfolioCategory] = useState<PhotoCategory | 'all'>('all');
   const [preselectedService, setPreselectedService] = useState('');
   const [prefilledPromo, setPrefilledPromo] = useState('');
   const [activeArticleSlug, setActiveArticleSlug] = useState<string | null>(null);
+  const [adminCodeUnlocked, setAdminCodeUnlocked] = useState(false);
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
 
   const [profile, setProfile] = useState<SiteProfile | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [siteTheme, setSiteTheme] = useState<SiteTheme>(DEFAULT_SITE_THEME);
+  const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
+  const [customLanguages, setCustomLanguages] = useState<CustomLanguageRecord[]>([]);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [firestoreServices, setFirestoreServices] = useState<ServiceItem[]>([]);
   const [firestoreExperience, setFirestoreExperience] = useState<ExperienceItem[]>([]);
@@ -100,6 +109,13 @@ export default function App() {
     items: PhotoItem[];
     index: number;
   } | null>(null);
+
+  const lang: Language = useMemo(() => {
+    if (activeLangCode === 'en') return 'en';
+    if (activeLangCode === 'fr') return 'fr';
+    const custom = customLanguages.find((c) => c.code === activeLangCode);
+    return custom?.baseLang === 'en' ? 'en' : 'fr';
+  }, [activeLangCode, customLanguages]);
 
   const services = useMemo<ServiceItem[]>(
     () => (firestoreServices.length > 0 ? firestoreServices : DEFAULT_SERVICES),
@@ -145,6 +161,9 @@ export default function App() {
     const [
       profileRes,
       settingsRes,
+      themeRes,
+      categoriesRes,
+      languagesRes,
       photosRes,
       servicesRes,
       expRes,
@@ -154,6 +173,9 @@ export default function App() {
     ] = await Promise.allSettled([
       getDoc(doc(db, 'siteProfile', 'main')),
       getDoc(doc(db, 'appSettings', 'main')),
+      getDoc(doc(db, 'siteTheme', 'main')),
+      getDocs(query(collection(db, 'siteCategories'), orderBy('sortOrder', 'asc'), limit(30))),
+      getDocs(query(collection(db, 'siteLanguages'), limit(20))),
       getDocs(query(collection(db, 'photos'), orderBy('sortOrder', 'asc'), limit(100))),
       getDocs(query(collection(db, 'services'), orderBy('sortOrder', 'asc'), limit(30))),
       getDocs(query(collection(db, 'experience'), orderBy('sortOrder', 'asc'), limit(50))),
@@ -183,6 +205,42 @@ export default function App() {
         ...data,
         puzzleGridSize: data.puzzleGridSize === 3 ? 3 : 4,
       });
+    }
+
+    if (themeRes.status === 'fulfilled' && themeRes.value.exists()) {
+      const tData = themeRes.value.data() as Partial<SiteTheme>;
+      setSiteTheme({
+        presetId: typeof tData.presetId === 'string' ? tData.presetId : DEFAULT_SITE_THEME.presetId,
+        bg: tData.bg && isSafeHexColor(tData.bg) ? tData.bg : DEFAULT_SITE_THEME.bg,
+        surface: tData.surface && isSafeHexColor(tData.surface) ? tData.surface : DEFAULT_SITE_THEME.surface,
+        surfaceAlt:
+          tData.surfaceAlt && isSafeHexColor(tData.surfaceAlt)
+            ? tData.surfaceAlt
+            : DEFAULT_SITE_THEME.surfaceAlt,
+        border: tData.border && isSafeHexColor(tData.border) ? tData.border : DEFAULT_SITE_THEME.border,
+        accent: tData.accent && isSafeHexColor(tData.accent) ? tData.accent : DEFAULT_SITE_THEME.accent,
+        muted: tData.muted && isSafeHexColor(tData.muted) ? tData.muted : DEFAULT_SITE_THEME.muted,
+        text: tData.text && isSafeHexColor(tData.text) ? tData.text : DEFAULT_SITE_THEME.text,
+        updatedAt: tData.updatedAt ?? null,
+      });
+    }
+
+    if (categoriesRes.status === 'fulfilled') {
+      setCustomCategories(
+        categoriesRes.value.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<CustomCategory, 'id'>),
+        }))
+      );
+    }
+
+    if (languagesRes.status === 'fulfilled') {
+      setCustomLanguages(
+        languagesRes.value.docs.map((d) => ({
+          ...(d.data() as CustomLanguageRecord),
+          code: d.id,
+        }))
+      );
     }
 
     if (photosRes.status === 'fulfilled') {
@@ -247,24 +305,53 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  // Apply custom theme CSS variables safely onto documentElement
+  useEffect(() => {
+    const root = document.documentElement;
+    const isDefault =
+      siteTheme.bg === DEFAULT_SITE_THEME.bg &&
+      siteTheme.surface === DEFAULT_SITE_THEME.surface &&
+      siteTheme.surfaceAlt === DEFAULT_SITE_THEME.surfaceAlt &&
+      siteTheme.border === DEFAULT_SITE_THEME.border &&
+      siteTheme.accent === DEFAULT_SITE_THEME.accent &&
+      siteTheme.muted === DEFAULT_SITE_THEME.muted &&
+      siteTheme.text === DEFAULT_SITE_THEME.text;
+
+    if (isDefault) {
+      root.removeAttribute('data-custom-theme');
+    } else {
+      root.setAttribute('data-custom-theme', 'true');
+    }
+    if (isSafeHexColor(siteTheme.bg)) root.style.setProperty('--theme-bg', siteTheme.bg);
+    if (isSafeHexColor(siteTheme.surface)) root.style.setProperty('--theme-surface', siteTheme.surface);
+    if (isSafeHexColor(siteTheme.surfaceAlt)) root.style.setProperty('--theme-surface-alt', siteTheme.surfaceAlt);
+    if (isSafeHexColor(siteTheme.border)) root.style.setProperty('--theme-border', siteTheme.border);
+    if (isSafeHexColor(siteTheme.accent)) root.style.setProperty('--theme-accent', siteTheme.accent);
+    if (isSafeHexColor(siteTheme.muted)) root.style.setProperty('--theme-muted', siteTheme.muted);
+    if (isSafeHexColor(siteTheme.text)) root.style.setProperty('--theme-text', siteTheme.text);
+  }, [siteTheme]);
+
   // Update <html lang> and document title for SEO & accessibility
   useEffect(() => {
-    document.documentElement.lang = lang;
+    document.documentElement.lang = activeLangCode;
     const t = UI_TEXT[lang];
     const pageName = route === 'home' ? '' : `${t.nav[route]} — `;
     document.title = `${pageName}${IDENTITY.fullName} | ${
       lang === 'fr' ? 'Photographe à Gonaïves, Haïti' : 'Photographer in Gonaïves, Haiti'
     }`;
-  }, [lang, route]);
+  }, [activeLangCode, lang, route]);
 
-  const handleToggleLang = () => {
-    const next: Language = lang === 'fr' ? 'en' : 'fr';
-    setLang(next);
+  const handleSelectLangCode = (nextCode: string) => {
+    setActiveLangCode(nextCode);
     try {
-      localStorage.setItem('jm_lang', next);
+      localStorage.setItem('jm_lang', nextCode);
     } catch {
       // Ignore storage access errors
     }
+  };
+
+  const handleToggleLang = () => {
+    handleSelectLangCode(lang === 'fr' ? 'en' : 'fr');
   };
 
   const handleNavigate = (
@@ -303,6 +390,9 @@ export default function App() {
 
         <Navbar
           lang={lang}
+          activeLangCode={activeLangCode}
+          customLanguages={customLanguages}
+          onSelectLangCode={handleSelectLangCode}
           currentRoute={activeRoute}
           onNavigate={(r) => handleNavigate(r)}
           onToggleLang={handleToggleLang}
@@ -343,6 +433,7 @@ export default function App() {
             <PortfolioPage
               lang={lang}
               photos={effectivePhotos}
+              customCategories={customCategories}
               activeCategory={portfolioCategory}
               onChangeCategory={setPortfolioCategory}
               onOpenLightbox={(items, index) => setLightboxState({ items, index })}
@@ -399,6 +490,14 @@ export default function App() {
               experienceFromFirestore={firestoreExperience.length > 0}
               testimonials={testimonials}
               settings={appSettings}
+              siteTheme={siteTheme}
+              customCategories={customCategories}
+              customLanguages={customLanguages}
+              activeLangCode={activeLangCode}
+              onSelectLangCode={handleSelectLangCode}
+              codeUnlocked={adminCodeUnlocked}
+              onUnlockCode={() => setAdminCodeUnlocked(true)}
+              onLockCode={() => setAdminCodeUnlocked(false)}
               onRefreshPublic={loadPublicData}
             />
           )}

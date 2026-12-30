@@ -1,6 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type Language = 'fr' | 'en';
+export type CoreLanguage = 'fr' | 'en';
+export type Language = CoreLanguage;
 
 export type PageRoute =
   | 'home'
@@ -14,7 +15,8 @@ export type PageRoute =
   | 'contact'
   | 'admin';
 
-export type PhotoCategory = 'interior' | 'exterior' | 'editorial' | 'fashion' | 'professional';
+export type CorePhotoCategory = 'interior' | 'exterior' | 'editorial' | 'fashion' | 'professional';
+export type PhotoCategory = CorePhotoCategory | (string & {});
 export type ServiceIconName = 'heart' | 'user' | 'sparkles' | 'package' | 'calendar' | 'video' | 'camera' | 'idcard';
 export type ExperienceKind = 'experience' | 'milestone' | 'education';
 export type PublicConsent = 'pending' | 'yes' | 'no';
@@ -269,3 +271,41 @@ export interface ClientPhotoAdminRecord {
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
+
+export interface MessageReply {
+  id: string;
+  subject: string;
+  body: string;
+  sentAt?: Timestamp | null;
+}
+
+export interface SiteTheme {
+  presetId: string;
+  bg: string;
+  surface: string;
+  surfaceAlt: string;
+  border: string;
+  accent: string;
+  muted: string;
+  text: string;
+  updatedAt?: Timestamp | null;
+}
+
+export interface CustomCategory {
+  id: string;
+  labelFr: string;
+  labelEn: string;
+  sortOrder: number;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface CustomLanguageRecord {
+  code: string;
+  name: string;
+  baseLang: CoreLanguage;
+  translationsJson: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+

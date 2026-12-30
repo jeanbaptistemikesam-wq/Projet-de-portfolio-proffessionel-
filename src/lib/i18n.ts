@@ -1,6 +1,6 @@
-import type { Language, PhotoCategory } from '../types';
+import type { CoreLanguage, CustomCategory, CustomLanguageRecord, Language, PhotoCategory } from '../types';
 
-export const CATEGORY_LABELS: Record<PhotoCategory | 'all', Record<Language, string>> = {
+export const CATEGORY_LABELS: Record<string, Record<CoreLanguage, string>> = {
   all: { fr: 'Tout', en: 'All' },
   interior: { fr: 'Intérieur', en: 'Interior' },
   exterior: { fr: 'Extérieur', en: 'Exterior' },
@@ -8,6 +8,18 @@ export const CATEGORY_LABELS: Record<PhotoCategory | 'all', Record<Language, str
   fashion: { fr: 'Mode', en: 'Fashion' },
   professional: { fr: 'Photo professionnelle', en: 'Professional Photo' },
 };
+
+export function getCategoryLabel(
+  category: PhotoCategory | 'all',
+  lang: Language,
+  customCategories: CustomCategory[] = []
+): string {
+  const core = CATEGORY_LABELS[category];
+  if (core) return core[lang];
+  const custom = customCategories.find((c) => c.id === category);
+  if (custom) return lang === 'fr' ? custom.labelFr : custom.labelEn;
+  return category;
+}
 
 export const UI_TEXT = {
   fr: {
@@ -137,6 +149,7 @@ export const UI_TEXT = {
         notifications: 'Notifications',
         messages: 'Messages',
         settings: 'Paramètres',
+        themeLang: 'Thème & Langues',
       },
       cloudinaryReady: 'Cloudinary connecté (envoi signé côté serveur actif).',
       cloudinaryMissing:
@@ -269,6 +282,7 @@ export const UI_TEXT = {
         notifications: 'Notifications',
         messages: 'Messages',
         settings: 'Settings',
+        themeLang: 'Theme & Languages',
       },
       cloudinaryReady: 'Cloudinary connected (server-signed uploads active).',
       cloudinaryMissing:
@@ -276,3 +290,135 @@ export const UI_TEXT = {
     },
   },
 } as const;
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export type UiTextShape = typeof UI_TEXT.fr;
+
+function deepClonePlain(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (FORBIDDEN_KEYS.has(k)) continue;
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      out[k] = deepClonePlain(v as Record<string, unknown>);
+    } else if (typeof v === 'string') {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Produces a downloadable JSON template matching UI_TEXT keys so the admin can translate into any language.
+ */
+export function buildLanguageTemplate(baseLang: CoreLanguage): string {
+  const payload = {
+    code: 'ht',
+    name: 'Kreyòl Ayisyen',
+    baseLang,
+    strings: deepClonePlain(UI_TEXT[baseLang] as unknown as Record<string, unknown>),
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+/**
+ * Strictly validates and sanitizes an imported JSON translation object against UI_TEXT leaf keys.
+ * Returns sanitized JSON string of overridden strings plus count of accepted keys.
+ */
+export function sanitizeLanguageOverrides(
+  rawObj: unknown,
+  baseLang: CoreLanguage
+): { sanitized: Record<string, unknown>; keyCount: number } {
+  const source =
+    rawObj && typeof rawObj === 'object' && !Array.isArray(rawObj)
+      ? ((rawObj as Record<string, unknown>).strings &&
+        typeof (rawObj as Record<string, unknown>).strings === 'object' &&
+        !Array.isArray((rawObj as Record<string, unknown>).strings)
+          ? ((rawObj as Record<string, unknown>).strings as Record<string, unknown>)
+          : (rawObj as Record<string, unknown>))
+      : {};
+
+  let keyCount = 0;
+
+  function pickAllowed(
+    templateNode: Record<string, unknown>,
+    candidateNode: Record<string, unknown>
+  ): Record<string, unknown> {
+    const clean: Record<string, unknown> = {};
+    for (const [k, tmplVal] of Object.entries(templateNode)) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
+      if (!(k in candidateNode)) continue;
+      const candVal = candidateNode[k];
+      if (typeof tmplVal === 'string' && typeof candVal === 'string') {
+        const trimmed = candVal.trim().slice(0, 400);
+        if (trimmed) {
+          clean[k] = trimmed;
+          keyCount += 1;
+        }
+      } else if (
+        tmplVal &&
+        typeof tmplVal === 'object' &&
+        !Array.isArray(tmplVal) &&
+        candVal &&
+        typeof candVal === 'object' &&
+        !Array.isArray(candVal)
+      ) {
+        const nested = pickAllowed(
+          tmplVal as Record<string, unknown>,
+          candVal as Record<string, unknown>
+        );
+        if (Object.keys(nested).length > 0) {
+          clean[k] = nested;
+        }
+      }
+    }
+    return clean;
+  }
+
+  const sanitized = pickAllowed(UI_TEXT[baseLang] as unknown as Record<string, unknown>, source);
+  return { sanitized, keyCount };
+}
+
+export function resolveActiveUiOverrides(
+  activeLangCode: string,
+  customLanguages: CustomLanguageRecord[]
+): { baseLang: CoreLanguage; navOverrides: Partial<Record<keyof UiTextShape['nav'], string>> } {
+  if (activeLangCode === 'fr' || activeLangCode === 'en') {
+    return { baseLang: activeLangCode, navOverrides: {} };
+  }
+  const found = customLanguages.find((l) => l.code === activeLangCode);
+  if (!found) return { baseLang: 'fr', navOverrides: {} };
+  try {
+    const parsed = JSON.parse(found.translationsJson) as Record<string, unknown>;
+    const navObj =
+      parsed.nav && typeof parsed.nav === 'object' && !Array.isArray(parsed.nav)
+        ? (parsed.nav as Partial<Record<keyof UiTextShape['nav'], string>>)
+        : {};
+    return { baseLang: found.baseLang, navOverrides: navObj };
+  } catch {
+    return { baseLang: found.baseLang, navOverrides: {} };
+  }
+}
+
+export function getCustomTextValue(
+  activeLangCode: string,
+  customLanguages: CustomLanguageRecord[],
+  section: 'nav' | 'hero' | 'sections' | 'footer',
+  key: string,
+  fallback: string
+): string {
+  if (activeLangCode === 'fr' || activeLangCode === 'en') return fallback;
+  const found = customLanguages.find((l) => l.code === activeLangCode);
+  if (!found) return fallback;
+  try {
+    const parsed = JSON.parse(found.translationsJson) as Record<string, unknown>;
+    const sec = parsed[section];
+    if (sec && typeof sec === 'object' && !Array.isArray(sec)) {
+      const val = (sec as Record<string, unknown>)[key];
+      if (typeof val === 'string' && val.trim()) return val;
+    }
+  } catch {
+    // Ignore malformed JSON
+  }
+  return fallback;
+}

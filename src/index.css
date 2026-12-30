@@ -14,10 +14,20 @@
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
+:root {
+  --theme-bg: #0A0A0A;
+  --theme-surface: #051F20;
+  --theme-surface-alt: #0B2B26;
+  --theme-border: #163832;
+  --theme-accent: #235347;
+  --theme-muted: #8EB69B;
+  --theme-text: #DAF1DE;
+}
+
 @layer base {
   html {
-    background-color: #0A0A0A;
-    color: #DAF1DE;
+    background-color: var(--theme-bg);
+    color: var(--theme-text);
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
@@ -25,8 +35,8 @@
   }
 
   body {
-    background-color: #0A0A0A;
-    color: #DAF1DE;
+    background-color: var(--theme-bg);
+    color: var(--theme-text);
     overflow-x: hidden;
   }
 
@@ -36,14 +46,73 @@
   }
 
   :focus-visible {
-    outline: 2px solid #8EB69B;
+    outline: 2px solid var(--theme-muted);
     outline-offset: 2px;
   }
 }
 
+/* Live theme overrides for existing utility classes when custom palette is applied */
+[data-custom-theme="true"] .bg-\[\#0A0A0A\],
+[data-custom-theme="true"] .bg-\[\#0A0A0A\]\/92,
+[data-custom-theme="true"] .bg-\[\#0A0A0A\]\/60 {
+  background-color: var(--theme-bg) !important;
+}
+[data-custom-theme="true"] .bg-\[\#051F20\],
+[data-custom-theme="true"] .bg-\[\#051F20\]\/60,
+[data-custom-theme="true"] .bg-\[\#051F20\]\/50 {
+  background-color: var(--theme-surface) !important;
+}
+[data-custom-theme="true"] .bg-\[\#0B2B26\],
+[data-custom-theme="true"] .hover\:bg-\[\#0B2B26\]:hover {
+  background-color: var(--theme-surface-alt) !important;
+}
+[data-custom-theme="true"] .bg-\[\#163832\],
+[data-custom-theme="true"] .hover\:bg-\[\#163832\]:hover {
+  background-color: var(--theme-border) !important;
+}
+[data-custom-theme="true"] .bg-\[\#235347\],
+[data-custom-theme="true"] .hover\:bg-\[\#235347\]:hover {
+  background-color: var(--theme-accent) !important;
+}
+[data-custom-theme="true"] .bg-\[\#8EB69B\],
+[data-custom-theme="true"] .hover\:bg-\[\#8EB69B\]:hover {
+  background-color: var(--theme-muted) !important;
+}
+[data-custom-theme="true"] .bg-\[\#DAF1DE\],
+[data-custom-theme="true"] .hover\:bg-\[\#DAF1DE\]:hover {
+  background-color: var(--theme-text) !important;
+}
+
+[data-custom-theme="true"] .border-\[\#163832\],
+[data-custom-theme="true"] .border-\[\#163832\]\/80 {
+  border-color: var(--theme-border) !important;
+}
+[data-custom-theme="true"] .border-\[\#235347\],
+[data-custom-theme="true"] .hover\:border-\[\#235347\]:hover {
+  border-color: var(--theme-accent) !important;
+}
+[data-custom-theme="true"] .border-\[\#8EB69B\],
+[data-custom-theme="true"] .hover\:border-\[\#8EB69B\]:hover,
+[data-custom-theme="true"] .focus\:border-\[\#8EB69B\]:focus {
+  border-color: var(--theme-muted) !important;
+}
+
+[data-custom-theme="true"] .text-\[\#DAF1DE\],
+[data-custom-theme="true"] .hover\:text-\[\#DAF1DE\]:hover {
+  color: var(--theme-text) !important;
+}
+[data-custom-theme="true"] .text-\[\#8EB69B\],
+[data-custom-theme="true"] .hover\:text-\[\#8EB69B\]:hover {
+  color: var(--theme-muted) !important;
+}
+[data-custom-theme="true"] .text-\[\#0A0A0A\],
+[data-custom-theme="true"] .hover\:text-\[\#0A0A0A\]:hover {
+  color: var(--theme-bg) !important;
+}
+
 /* Subtle architectural grid texture for empty photography slots */
 .slot-grid-bg {
-  background-color: #051F20;
+  background-color: var(--theme-surface);
   background-image:
     linear-gradient(to right, rgba(142, 182, 155, 0.06) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(142, 182, 155, 0.06) 1px, transparent 1px);
@@ -56,14 +125,14 @@
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #0A0A0A;
+  background: var(--theme-bg);
 }
 ::-webkit-scrollbar-thumb {
-  background: #163832;
+  background: var(--theme-border);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #235347;
+  background: var(--theme-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {

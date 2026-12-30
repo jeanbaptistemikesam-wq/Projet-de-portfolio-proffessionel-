@@ -85,7 +85,8 @@ service cloud.firestore {
         ])
         && data.titleFr is string && data.titleFr.size() >= 1 && data.titleFr.size() <= 120
         && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120
-        && data.category in ['interior', 'exterior', 'editorial', 'fashion', 'professional']
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 40
+        && data.category.matches('^[a-z0-9][a-z0-9_\\-]{1,39}$')
         && data.descriptionFr is string && data.descriptionFr.size() <= 500
         && data.descriptionEn is string && data.descriptionEn.size() <= 500
         && data.locationFr is string && data.locationFr.size() <= 120
@@ -429,6 +430,58 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isSafeHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidMessageReply(data) {
+      return data.keys().hasAll(['subject', 'body', 'sentAt'])
+        && data.keys().hasOnly(['subject', 'body', 'sentAt'])
+        && data.subject is string && data.subject.size() <= 160
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 3000
+        && data.sentAt is timestamp;
+    }
+
+    function isValidSiteTheme(data) {
+      return data.keys().hasAll([
+          'presetId', 'bg', 'surface', 'surfaceAlt', 'border', 'accent', 'muted', 'text', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'presetId', 'bg', 'surface', 'surfaceAlt', 'border', 'accent', 'muted', 'text', 'updatedAt'
+        ])
+        && data.presetId is string && data.presetId.size() >= 1 && data.presetId.size() <= 40
+        && isSafeHexColor(data.bg)
+        && isSafeHexColor(data.surface)
+        && isSafeHexColor(data.surfaceAlt)
+        && isSafeHexColor(data.border)
+        && isSafeHexColor(data.accent)
+        && isSafeHexColor(data.muted)
+        && isSafeHexColor(data.text)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomCategory(data) {
+      return data.keys().hasAll(['labelFr', 'labelEn', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['labelFr', 'labelEn', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.labelFr is string && data.labelFr.size() >= 1 && data.labelFr.size() <= 60
+        && data.labelEn is string && data.labelEn.size() >= 1 && data.labelEn.size() <= 60
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomLanguage(data) {
+      return data.keys().hasAll(['code', 'name', 'baseLang', 'translationsJson', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'name', 'baseLang', 'translationsJson', 'createdAt', 'updatedAt'])
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 10
+        && data.code.matches('^[a-z]{2,5}(-[a-z]{2,4})?$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.baseLang in ['fr', 'en']
+        && data.translationsJson is string && data.translationsJson.size() >= 2 && data.translationsJson.size() <= 24000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection Rules
     // ---------------------------------------------------------
@@ -534,6 +587,15 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
       allow delete: if isAdmin() && isValidId(messageId);
+
+      match /replies/{replyId} {
+        allow get, list: if isAdmin();
+        allow create: if isAdmin() && isValidId(messageId) && isValidId(replyId)
+          && isValidMessageReply(incoming())
+          && incoming().sentAt == request.time;
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(messageId) && isValidId(replyId);
+      }
     }
 
     match /appSettings/{settingId} {
@@ -736,6 +798,50 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(photoId);
+    }
+
+    match /siteTheme/{themeId} {
+      allow get: if isValidId(themeId);
+      allow list: if false;
+      allow create: if isAdmin() && themeId == 'main' && isValidSiteTheme(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && themeId == 'main' && isValidSiteTheme(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'presetId', 'bg', 'surface', 'surfaceAlt', 'border', 'accent', 'muted', 'text', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /siteCategories/{catId} {
+      allow get: if isValidId(catId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(catId)
+        && catId.matches('^[a-z0-9][a-z0-9_\\-]{1,39}$')
+        && isValidCustomCategory(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(catId)
+        && isValidCustomCategory(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['labelFr', 'labelEn', 'sortOrder', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(catId);
+    }
+
+    match /siteLanguages/{langCode} {
+      allow get: if isValidId(langCode);
+      allow list: if true;
+      allow create: if isAdmin() && langCode.matches('^[a-z]{2,5}(-[a-z]{2,4})?$')
+        && isValidCustomLanguage(incoming())
+        && incoming().code == langCode
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && langCode.matches('^[a-z]{2,5}(-[a-z]{2,4})?$')
+        && isValidCustomLanguage(incoming())
+        && incoming().code == langCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'baseLang', 'translationsJson', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(langCode);
     }
   }
 }

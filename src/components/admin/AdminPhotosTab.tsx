@@ -6,23 +6,26 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Trash2, Upload } from 'lucide-react';
+import { FolderPlus, Trash2, Upload } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { destroyCloudinaryAsset, uploadSignedToCloudinary } from '../../lib/cloudinary';
 import { DEFAULT_PHOTOS, PHOTO_CATEGORIES } from '../../lib/constants';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
-import { CATEGORY_LABELS } from '../../lib/i18n';
+import { getCategoryLabel } from '../../lib/i18n';
 import {
+  CATEGORY_SLUG_REGEX,
+  categorySlugify,
   clampString,
   isSafeAssetUrl,
   LIMITS,
   optimizeCloudinaryUrl,
 } from '../../lib/validation';
-import type { Language, PhotoCategory, PhotoItem } from '../../types';
+import type { CustomCategory, Language, PhotoCategory, PhotoItem } from '../../types';
 
 interface Props {
   lang: Language;
   photos: PhotoItem[];
+  customCategories?: CustomCategory[];
   isFromFirestore: boolean;
   cloudinaryConfigured: boolean;
   onRefresh: () => Promise<void>;
@@ -49,6 +52,7 @@ const emptyForm = {
 export function AdminPhotosTab({
   lang,
   photos,
+  customCategories = [],
   isFromFirestore,
   cloudinaryConfigured,
   onRefresh,
@@ -58,6 +62,67 @@ export function AdminPhotosTab({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [newCatFr, setNewCatFr] = useState('');
+  const [newCatEn, setNewCatEn] = useState('');
+  const [catSaving, setCatSaving] = useState(false);
+  const [catFeedback, setCatFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  const allCategoryIds: PhotoCategory[] = [
+    ...PHOTO_CATEGORIES,
+    ...customCategories.map((c) => c.id).filter((id) => !PHOTO_CATEGORIES.includes(id)),
+  ];
+
+  const handleAddCategory = async (e: FormEvent) => {
+    e.preventDefault();
+    setCatFeedback(null);
+    const labelFr = clampString(newCatFr, LIMITS.categoryLabel);
+    const labelEn = clampString(newCatEn || newCatFr, LIMITS.categoryLabel);
+    const slug = categorySlugify(labelEn || labelFr);
+    if (!labelFr || !CATEGORY_SLUG_REGEX.test(slug)) {
+      setCatFeedback({
+        kind: 'err',
+        text: lang === 'fr' ? 'Entrez un nom de section valide (min. 2 lettres).' : 'Enter a valid section name (min. 2 letters).',
+      });
+      return;
+    }
+    if (allCategoryIds.includes(slug)) {
+      setCatFeedback({
+        kind: 'err',
+        text: lang === 'fr' ? 'Cette section existe déjà.' : 'This section already exists.',
+      });
+      return;
+    }
+    setCatSaving(true);
+    try {
+      await setDoc(doc(db, 'siteCategories', slug), {
+        labelFr,
+        labelEn,
+        sortOrder: customCategories.length + 10,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setNewCatFr('');
+      setNewCatEn('');
+      await onRefresh();
+      setCatFeedback({
+        kind: 'ok',
+        text: lang === 'fr' ? 'Nouvelle section ajoutée au portfolio.' : 'New section added to portfolio.',
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `siteCategories/${slug}`);
+    } finally {
+      setCatSaving(false);
+    }
+  };
+
+  const handleDeleteCategory = async (cat: CustomCategory) => {
+    try {
+      await deleteDoc(doc(db, 'siteCategories', cat.id));
+      await onRefresh();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `siteCategories/${cat.id}`);
+    }
+  };
 
   const handleFileChange = async (file: File | null) => {
     if (!file) return;
@@ -264,6 +329,79 @@ export function AdminPhotosTab({
           </button>
         </div>
       )}
+      {/* Custom Portfolio Sections Manager */}
+      <div className="p-6 rounded-md bg-[#051F20] border border-[#163832] space-y-5">
+        <div className="space-y-1">
+          <h2 className="font-display text-2xl font-semibold text-[#DAF1DE] inline-flex items-center gap-2">
+            <FolderPlus className="w-5 h-5 text-[#8EB69B]" aria-hidden="true" />
+            {lang === 'fr' ? 'Sections du portfolio (catégories)' : 'Portfolio sections (categories)'}
+          </h2>
+          <p className="text-xs text-[#8EB69B]">
+            {lang === 'fr'
+              ? 'Ajoutez librement une nouvelle section (ex. Mariages, Œuvres d’art, Noir & Blanc, Architecture) visible dans les filtres du portfolio.'
+              : 'Add custom sections (e.g. Weddings, Artworks, Black & White, Architecture) displayed as portfolio filter tabs.'}
+          </p>
+        </div>
+
+        <form onSubmit={handleAddCategory} className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <input
+            type="text"
+            value={newCatFr}
+            onChange={(e) => setNewCatFr(e.target.value)}
+            maxLength={LIMITS.categoryLabel}
+            placeholder={lang === 'fr' ? 'Nom FR (ex. Œuvres d’art)' : 'FR label (e.g. Œuvres d’art)'}
+            className="min-h-[42px] px-3.5 py-2 bg-[#0A0A0A] border border-[#163832] focus:border-[#8EB69B] rounded text-sm text-[#DAF1DE] outline-none"
+          />
+          <input
+            type="text"
+            value={newCatEn}
+            onChange={(e) => setNewCatEn(e.target.value)}
+            maxLength={LIMITS.categoryLabel}
+            placeholder={lang === 'fr' ? 'Nom EN (ex. Artworks)' : 'EN label (e.g. Artworks)'}
+            className="min-h-[42px] px-3.5 py-2 bg-[#0A0A0A] border border-[#163832] focus:border-[#8EB69B] rounded text-sm text-[#DAF1DE] outline-none"
+          />
+          <button
+            type="submit"
+            disabled={catSaving}
+            className="min-h-[42px] px-4 py-2 text-sm font-medium bg-[#235347] text-[#DAF1DE] hover:bg-[#8EB69B] hover:text-[#0A0A0A] disabled:opacity-60 rounded transition-colors cursor-pointer"
+          >
+            {catSaving
+              ? '...'
+              : lang === 'fr' ? 'Ajouter la section' : 'Add section'}
+          </button>
+        </form>
+
+        {catFeedback && (
+          <p
+            role="status"
+            className={`text-xs ${catFeedback.kind === 'ok' ? 'text-[#8EB69B]' : 'text-red-300'}`}
+          >
+            {catFeedback.text}
+          </p>
+        )}
+
+        {customCategories.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {customCategories.map((cat) => (
+              <div
+                key={cat.id}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded border border-[#235347] bg-[#0B2B26] text-xs text-[#DAF1DE]"
+              >
+                <span>{lang === 'fr' ? cat.labelFr : cat.labelEn}</span>
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteCategory(cat)}
+                  className="text-red-300 hover:text-red-200 cursor-pointer"
+                  aria-label={`${lang === 'fr' ? 'Supprimer' : 'Delete'} ${cat.labelFr}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       <form
         onSubmit={handleSubmit}
         className="p-6 md:p-8 rounded-md bg-[#051F20] border border-[#163832] space-y-6"
@@ -271,8 +409,8 @@ export function AdminPhotosTab({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-2xl font-semibold text-[#DAF1DE]">
             {editingId
-              ? lang === 'fr' ? 'Modifier la photo' : 'Edit photograph'
-              : lang === 'fr' ? 'Ajouter une photo' : 'Add photograph'}
+              ? lang === 'fr' ? 'Modifier la photo ou l’œuvre' : 'Edit photo or artwork'
+              : lang === 'fr' ? 'Déposer une photo ou œuvre' : 'Upload photo or artwork'}
           </h2>
           {editingId && (
             <button
@@ -365,9 +503,9 @@ export function AdminPhotosTab({
             onChange={(e) => setForm({ ...form, category: e.target.value as PhotoCategory })}
             className="min-h-[42px] px-3.5 py-2 bg-[#0A0A0A] border border-[#163832] rounded text-sm text-[#DAF1DE] outline-none focus:border-[#8EB69B]"
           >
-            {PHOTO_CATEGORIES.map((cat) => (
+            {allCategoryIds.map((cat) => (
               <option key={cat} value={cat}>
-                {CATEGORY_LABELS[cat][lang]}
+                {getCategoryLabel(cat, lang, customCategories)}
               </option>
             ))}
           </select>
@@ -489,7 +627,7 @@ export function AdminPhotosTab({
                       {lang === 'fr' ? photo.titleFr : photo.titleEn}
                     </p>
                     <p className="text-xs text-[#8EB69B]">
-                      {CATEGORY_LABELS[photo.category][lang]}
+                      {getCategoryLabel(photo.category, lang, customCategories)}
                       {photo.featured ? (lang === 'fr' ? ' · En avant' : ' · Featured') : ''}
                     </p>
                   </div>

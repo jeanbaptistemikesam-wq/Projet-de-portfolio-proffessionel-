@@ -5,13 +5,14 @@ import { SHUTTER_EASE, ViewfinderFrame } from '../components/PhotoMotion';
 import { PortfolioAudioBar } from '../components/PortfolioAudioBar';
 import { PortfolioSpotlightDeck } from '../components/PortfolioSpotlightDeck';
 import { PHOTO_CATEGORIES } from '../lib/constants';
-import { CATEGORY_LABELS, UI_TEXT } from '../lib/i18n';
+import { getCategoryLabel, UI_TEXT } from '../lib/i18n';
 import { optimizeCloudinaryUrl } from '../lib/validation';
-import type { Language, PhotoCategory, PhotoItem } from '../types';
+import type { CustomCategory, Language, PhotoCategory, PhotoItem } from '../types';
 
 interface Props {
   lang: Language;
   photos: PhotoItem[];
+  customCategories?: CustomCategory[];
   activeCategory: PhotoCategory | 'all';
   onChangeCategory: (category: PhotoCategory | 'all') => void;
   onOpenLightbox: (list: PhotoItem[], index: number) => void;
@@ -20,6 +21,7 @@ interface Props {
 export function PortfolioPage({
   lang,
   photos,
+  customCategories = [],
   activeCategory,
   onChangeCategory,
   onOpenLightbox,
@@ -29,7 +31,13 @@ export function PortfolioPage({
   const filtered =
     activeCategory === 'all' ? photos : photos.filter((p) => p.category === activeCategory);
 
-  const filterOptions: (PhotoCategory | 'all')[] = ['all', ...PHOTO_CATEGORIES];
+  const allCategories: PhotoCategory[] = [
+    ...PHOTO_CATEGORIES,
+    ...customCategories
+      .map((c) => c.id)
+      .filter((id) => !PHOTO_CATEGORIES.includes(id)),
+  ];
+  const filterOptions: (PhotoCategory | 'all')[] = ['all', ...allCategories];
 
   return (
     <section className="max-w-[1280px] mx-auto px-5 md:px-10 pt-14 md:pt-20 pb-28 space-y-12">
@@ -92,7 +100,7 @@ export function PortfolioPage({
                   />
                 )}
                 <span className="relative z-10">
-                  {CATEGORY_LABELS[cat][lang]}
+                  {getCategoryLabel(cat, lang, customCategories)}
                   {count > 0 && (
                     <span className="ml-1.5 text-xs opacity-75 tabular-nums">{count}</span>
                   )}
@@ -170,7 +178,7 @@ export function PortfolioPage({
                       </span>
                     </div>
                     <p className="text-xs text-[#8EB69B] flex items-center gap-2">
-                      <span>{CATEGORY_LABELS[photo.category][lang]}</span>
+                      <span>{getCategoryLabel(photo.category, lang, customCategories)}</span>
                       {location && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -214,12 +222,12 @@ export function PortfolioPage({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {(activeCategory === 'all' ? PHOTO_CATEGORIES : [activeCategory]).map((category) => (
+            {(activeCategory === 'all' ? allCategories : [activeCategory]).map((category) => (
               <div
                 key={category}
                 className="aspect-[4/5] rounded-sm border border-dashed border-[#235347] bg-[#051F20]/50 p-6 flex flex-col justify-between"
               >
-                <span className="text-xs text-[#8EB69B]">{CATEGORY_LABELS[category][lang]}</span>
+                <span className="text-xs text-[#8EB69B]">{getCategoryLabel(category, lang, customCategories)}</span>
                 <p className="text-xs text-[#8EB69B]/80">
                   {lang === 'fr' ? 'Emplacement vide' : 'Empty slot'}
                 </p>

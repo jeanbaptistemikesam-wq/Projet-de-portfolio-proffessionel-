@@ -1,7 +1,7 @@
 import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
-import { ArrowRight, LogOut, ShieldCheck } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { ArrowRight, KeyRound, Lock, LogOut, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AdminClientSpaceTab } from '../components/admin/AdminClientSpaceTab';
 import {
   AdminArticlesTab,
@@ -16,6 +16,7 @@ import {
   AdminProfileTab,
 } from '../components/admin/AdminProfileAndMessagesTabs';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
+import { AdminThemeAndLangTab } from '../components/admin/AdminThemeAndLangTab';
 import { checkCloudinaryStatus } from '../lib/cloudinary';
 import { PHOTO_CATEGORIES } from '../lib/constants';
 import {
@@ -36,6 +37,8 @@ import type {
   ClientPhotoAdminRecord,
   ClientReviewItem,
   ContactMessage,
+  CustomCategory,
+  CustomLanguageRecord,
   ExperienceItem,
   Language,
   PhotoCommentItem,
@@ -43,6 +46,7 @@ import type {
   PromoCodeRecord,
   ServiceItem,
   SiteProfile,
+  SiteTheme,
   TestimonialItem,
 } from '../types';
 
@@ -56,6 +60,7 @@ type AdminTab =
   | 'clientSpace'
   | 'notifications'
   | 'messages'
+  | 'themeLang'
   | 'settings';
 
 interface Props {
@@ -71,6 +76,14 @@ interface Props {
   experienceFromFirestore: boolean;
   testimonials: TestimonialItem[];
   settings: AppSettings;
+  siteTheme: SiteTheme;
+  customCategories: CustomCategory[];
+  customLanguages: CustomLanguageRecord[];
+  activeLangCode: string;
+  onSelectLangCode: (code: string) => void;
+  codeUnlocked: boolean;
+  onUnlockCode: () => void;
+  onLockCode: () => void;
   onRefreshPublic: () => Promise<void>;
 }
 
@@ -87,11 +100,23 @@ export function AdminPage({
   experienceFromFirestore,
   testimonials,
   settings,
+  siteTheme,
+  customCategories,
+  customLanguages,
+  activeLangCode,
+  onSelectLangCode,
+  codeUnlocked,
+  onUnlockCode,
+  onLockCode,
   onRefreshPublic,
 }: Props) {
   const t = UI_TEXT[lang].admin;
   const [tab, setTab] = useState<AdminTab>('photos');
   const [authError, setAuthError] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [codeInput, setCodeInput] = useState('');
+  const [codeChecking, setCodeChecking] = useState(false);
+  const [codeError, setCodeError] = useState('');
   const [cloudinaryConfigured, setCloudinaryConfigured] = useState(false);
   const [allArticles, setAllArticles] = useState<ArticleItem[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
@@ -102,6 +127,49 @@ export function AdminPage({
   const [publicPhotoComments, setPublicPhotoComments] = useState<PhotoCommentItem[]>([]);
 
   const authorized = isAuthorizedAdmin(user);
+
+  const handleVerifyAdminCode = async (e: FormEvent) => {
+    e.preventDefault();
+    setCodeError('');
+    const trimmedEmail = emailInput.trim();
+    const trimmedCode = codeInput.trim();
+    if (!trimmedEmail || !trimmedCode) return;
+    setCodeChecking(true);
+    try {
+      const res = await fetch('/api/admin/verify-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail, code: trimmedCode }),
+      });
+      if (res.ok) {
+        setEmailInput('');
+        setCodeInput('');
+        onUnlockCode();
+        return;
+      }
+      if (res.status === 429) {
+        setCodeError(
+          lang === 'fr'
+            ? 'Trop de tentatives. Veuillez patienter quelques minutes.'
+            : 'Too many attempts. Please wait a few minutes.'
+        );
+      } else {
+        setCodeError(
+          lang === 'fr'
+            ? 'Adresse e-mail ou code du site incorrect.'
+            : 'Incorrect email address or site code.'
+        );
+      }
+    } catch {
+      setCodeError(
+        lang === 'fr'
+          ? 'Impossible de vérifier les identifiants pour le moment.'
+          : 'Unable to verify credentials right now.'
+      );
+    } finally {
+      setCodeChecking(false);
+    }
+  };
 
   const loadAdminPrivateData = useCallback(async () => {
     if (!authorized) return;
@@ -206,6 +274,75 @@ export function AdminPage({
     );
   }
 
+  if (!codeUnlocked) {
+    return (
+      <section className="max-w-md mx-auto px-5 py-24">
+        <form
+          onSubmit={(e) => void handleVerifyAdminCode(e)}
+          className="p-8 md:p-10 rounded-md bg-[#051F20] border border-[#163832] space-y-6"
+        >
+          <div className="w-11 h-11 rounded border border-[#235347] bg-[#0B2B26] flex items-center justify-center text-[#8EB69B]">
+            <KeyRound className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-4xl font-semibold text-[#DAF1DE]">{t.title}</h1>
+            <p className="text-sm text-[#8EB69B] leading-relaxed">
+              {lang === 'fr'
+                ? 'Entrez votre adresse e-mail autorisée et le code du site pour accéder à l’administration.'
+                : 'Enter your authorized email address and the site code to access administration.'}
+            </p>
+          </div>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="admin-access-email" className="block text-xs text-[#8EB69B]">
+                {lang === 'fr' ? 'Adresse e-mail administrateur' : 'Administrator email'}
+              </label>
+              <input
+                id="admin-access-email"
+                type="email"
+                autoComplete="email"
+                required
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder="votre@email.com"
+                className="w-full min-h-[44px] px-4 py-2.5 bg-[#0A0A0A] border border-[#163832] focus:border-[#8EB69B] rounded text-sm text-[#DAF1DE] outline-none"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="admin-access-code" className="block text-xs text-[#8EB69B]">
+                {lang === 'fr' ? 'Code du site' : 'Site code'}
+              </label>
+              <input
+                id="admin-access-code"
+                type="password"
+                autoComplete="off"
+                required
+                value={codeInput}
+                onChange={(e) => setCodeInput(e.target.value)}
+                placeholder="••••••••"
+                className="w-full min-h-[44px] px-4 py-2.5 bg-[#0A0A0A] border border-[#163832] focus:border-[#8EB69B] rounded text-sm text-[#DAF1DE] tracking-widest outline-none"
+              />
+            </div>
+          </div>
+          {codeError && (
+            <p role="alert" className="text-xs text-red-300">
+              {codeError}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={codeChecking || !emailInput.trim() || !codeInput.trim()}
+            className="min-h-[44px] w-full px-5 py-3 text-sm font-medium bg-[#DAF1DE] text-[#0A0A0A] hover:bg-[#8EB69B] disabled:opacity-60 rounded transition-colors cursor-pointer"
+          >
+            {codeChecking
+              ? lang === 'fr' ? 'Vérification...' : 'Checking...'
+              : lang === 'fr' ? 'Accéder à l’administration' : 'Enter administration'}
+          </button>
+        </form>
+      </section>
+    );
+  }
+
   if (!user) {
     return (
       <section className="max-w-lg mx-auto px-5 py-24 space-y-6">
@@ -271,6 +408,7 @@ export function AdminPage({
     'clientSpace',
     'notifications',
     'messages',
+    'themeLang',
     'settings',
   ];
 
@@ -344,14 +482,24 @@ export function AdminPage({
           <h1 className="font-display text-4xl md:text-5xl font-bold text-[#DAF1DE]">{t.title}</h1>
           <p className="text-xs text-[#8EB69B]">{user.email}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => void signOut(auth)}
-          className="min-h-[40px] px-4 py-2 text-xs font-medium border border-[#235347] text-[#DAF1DE] hover:bg-[#0B2B26] rounded inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-          {t.signOut}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onLockCode}
+            className="min-h-[40px] px-4 py-2 text-xs font-medium border border-[#163832] text-[#8EB69B] hover:text-[#DAF1DE] hover:bg-[#0B2B26] rounded inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+            {lang === 'fr' ? 'Verrouiller' : 'Lock'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void signOut(auth)}
+            className="min-h-[40px] px-4 py-2 text-xs font-medium border border-[#235347] text-[#DAF1DE] hover:bg-[#0B2B26] rounded inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            {t.signOut}
+          </button>
+        </div>
       </div>
 
       {/* Cloudinary readiness notice */}
@@ -427,6 +575,7 @@ export function AdminPage({
         <AdminPhotosTab
           lang={lang}
           photos={photos}
+          customCategories={customCategories}
           isFromFirestore={photosFromFirestore}
           cloudinaryConfigured={cloudinaryConfigured}
           onRefresh={handleRefreshAll}
@@ -494,6 +643,16 @@ export function AdminPage({
         <AdminMessagesTab
           lang={lang}
           messages={messages}
+          onRefresh={handleRefreshAll}
+        />
+      )}
+      {tab === 'themeLang' && (
+        <AdminThemeAndLangTab
+          lang={lang}
+          theme={siteTheme}
+          customLanguages={customLanguages}
+          activeLangCode={activeLangCode}
+          onSelectLangCode={onSelectLangCode}
           onRefresh={handleRefreshAll}
         />
       )}

@@ -49,6 +49,13 @@ export const LIMITS = {
   reviewCommentMin: 5,
   reviewCommentMax: 1000,
   photoCommentMax: 500,
+  categoryLabel: 60,
+  categorySlugMax: 40,
+  langName: 40,
+  langCodeMax: 10,
+  translationsJson: 24000,
+  replySubject: 160,
+  replyBody: 3000,
 } as const;
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -57,6 +64,27 @@ export const SAFE_HTTPS_REGEX = /^https:\/\/.*$/;
 export const SAFE_LOCAL_ASSET_REGEX = /^\/assets\/[a-zA-Z0-9_\-/.]+$/;
 export const CODE_HASH_REGEX = /^[a-f0-9]{64}$/;
 export const ACCESS_CODE_REGEX = /^[A-Z0-9][A-Z0-9\-_]{3,31}$/;
+export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
+export const CATEGORY_SLUG_REGEX = /^[a-z0-9][a-z0-9_-]{1,39}$/;
+export const LANG_CODE_REGEX = /^[a-z]{2,5}(-[a-z]{2,4})?$/;
+
+export function isSafeHexColor(value: string): boolean {
+  return HEX_COLOR_REGEX.test(value.trim());
+}
+
+export function normalizeLangCode(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, LIMITS.langCodeMax);
+}
+
+export function categorySlugify(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, LIMITS.categorySlugMax);
+}
 
 export function isSafeHttpsUrl(url: string, allowEmpty = false): boolean {
   const trimmed = url.trim();

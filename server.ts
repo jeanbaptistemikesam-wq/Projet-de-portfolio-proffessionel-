@@ -12,6 +12,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'jeanbaptistemikesam@gmail.com').trim().toLowerCase();
+const ADMIN_ACCESS_CODE = (process.env.ADMIN_ACCESS_CODE || 'MICK005@').trim().toUpperCase();
 const CLOUDINARY_FOLDER = (process.env.CLOUDINARY_UPLOAD_FOLDER || 'mike-sam-portfolio')
   .replace(/[^a-zA-Z0-9_/-]/g, '')
   .replace(/^\/+|\/+$/g, '') || 'mike-sam-portfolio';
@@ -81,7 +82,7 @@ async function requireAdmin(req: AuthenticatedRequest, res: Response, next: Next
   }
 }
 
-// Simple in-memory rate limit for contact preflight health / signing calls
+// Simple in-memory rate limit for contact preflight health / signing / code check calls
 const signRateMap = new Map<string, { count: number; resetAt: number }>();
 function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
   const now = Date.now();
@@ -107,6 +108,51 @@ app.use((_req, res, next) => {
 });
 
 app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/verify-code', (req: Request, res: Response) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkRateLimit(`admin-code:${clientIp}`, 10, 5 * 60_000)) {
+    res.status(429).json({
+      error: 'Too many attempts. Please wait a few minutes.',
+      code: 'RATE_LIMITED',
+    });
+    return;
+  }
+
+  const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
+  const rawCode = typeof req.body?.code === 'string' ? req.body.code : '';
+  const normalizedEmail = rawEmail.trim().toLowerCase();
+  const normalizedCode = rawCode.trim().toUpperCase().replace(/\s+/g, '');
+
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 160 ||
+    !normalizedCode ||
+    normalizedCode.length > 64
+  ) {
+    res.status(400).json({ error: 'Email and access code are required.' });
+    return;
+  }
+
+  const expectedEmailDigest = crypto.createHash('sha256').update(ADMIN_EMAIL).digest();
+  const providedEmailDigest = crypto.createHash('sha256').update(normalizedEmail).digest();
+
+  const expectedCodeDigest = crypto
+    .createHash('sha256')
+    .update(ADMIN_ACCESS_CODE.replace(/\s+/g, ''))
+    .digest();
+  const providedCodeDigest = crypto.createHash('sha256').update(normalizedCode).digest();
+
+  const emailOk = crypto.timingSafeEqual(expectedEmailDigest, providedEmailDigest);
+  const codeOk = crypto.timingSafeEqual(expectedCodeDigest, providedCodeDigest);
+
+  if (!emailOk || !codeOk) {
+    res.status(401).json({ error: 'Invalid credentials.' });
+    return;
+  }
+
   res.json({ ok: true });
 });
 

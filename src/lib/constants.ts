@@ -1,4 +1,4 @@
-import type { AppSettings, ExperienceItem, PhotoCategory, PhotoItem, ServiceItem } from '../types';
+import type { AppSettings, ExperienceItem, PhotoCategory, PhotoItem, ServiceItem, SiteTheme } from '../types';
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   puzzleEnabled: true,
@@ -10,6 +10,78 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   promoNoteFr: 'Mentionnez votre code lors de votre demande de devis pour appliquer la réduction.',
   promoNoteEn: 'Include your code in your quote request to apply the discount.',
 };
+
+export const DEFAULT_SITE_THEME: SiteTheme = {
+  presetId: 'emerald-dark',
+  bg: '#0A0A0A',
+  surface: '#051F20',
+  surfaceAlt: '#0B2B26',
+  border: '#163832',
+  accent: '#235347',
+  muted: '#8EB69B',
+  text: '#DAF1DE',
+};
+
+export interface ThemePreset extends Omit<SiteTheme, 'updatedAt'> {
+  labelFr: string;
+  labelEn: string;
+}
+
+export const THEME_PRESETS: ThemePreset[] = [
+  {
+    ...DEFAULT_SITE_THEME,
+    labelFr: 'Émeraude sombre (original)',
+    labelEn: 'Dark Emerald (original)',
+  },
+  {
+    presetId: 'obsidian-gold',
+    labelFr: 'Noir & Or',
+    labelEn: 'Obsidian & Gold',
+    bg: '#0B0B0C',
+    surface: '#151412',
+    surfaceAlt: '#1E1B16',
+    border: '#2E2920',
+    accent: '#8A6A2F',
+    muted: '#C8B282',
+    text: '#F6EFE0',
+  },
+  {
+    presetId: 'midnight-blue',
+    labelFr: 'Bleu nuit',
+    labelEn: 'Midnight Blue',
+    bg: '#070B12',
+    surface: '#0D1524',
+    surfaceAlt: '#121E33',
+    border: '#1E2F4A',
+    accent: '#2B4C7E',
+    muted: '#93B4DC',
+    text: '#E4EEF9',
+  },
+  {
+    presetId: 'warm-slate',
+    labelFr: 'Ardoise & Terracotta',
+    labelEn: 'Slate & Terracotta',
+    bg: '#100E0D',
+    surface: '#191513',
+    surfaceAlt: '#241D1A',
+    border: '#352A25',
+    accent: '#8B4A32',
+    muted: '#CFA795',
+    text: '#F4EAE5',
+  },
+  {
+    presetId: 'charcoal-silver',
+    labelFr: 'Charbon & Argent',
+    labelEn: 'Charcoal & Silver',
+    bg: '#0C0C0D',
+    surface: '#161618',
+    surfaceAlt: '#1F1F22',
+    border: '#2F2F35',
+    accent: '#4B4B55',
+    muted: '#A8A8B3',
+    text: '#EFEFF2',
+  },
+];
 
 export const IDENTITY = {
   fullName: 'JeanBaptiste Mike Sam',

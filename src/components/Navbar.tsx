@@ -1,12 +1,15 @@
 import { Menu, X } from 'lucide-react';
 import { useState } from 'react';
 import { IDENTITY } from '../lib/constants';
-import { UI_TEXT } from '../lib/i18n';
-import type { Language, PageRoute } from '../types';
+import { UI_TEXT, getCustomTextValue } from '../lib/i18n';
+import type { CustomLanguageRecord, Language, PageRoute } from '../types';
 import { ExposureScrollMeter } from './PhotoMotion';
 
 interface Props {
   lang: Language;
+  activeLangCode?: string;
+  customLanguages?: CustomLanguageRecord[];
+  onSelectLangCode?: (code: string) => void;
   currentRoute: PageRoute;
   onNavigate: (route: PageRoute) => void;
   onToggleLang: () => void;
@@ -17,6 +20,9 @@ interface Props {
 
 export function Navbar({
   lang,
+  activeLangCode,
+  customLanguages = [],
+  onSelectLangCode,
   currentRoute,
   onNavigate,
   onToggleLang,
@@ -26,16 +32,19 @@ export function Navbar({
 }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const t = UI_TEXT[lang];
+  const currentCode = activeLangCode || lang;
+  const navLabel = (key: keyof typeof t.nav) =>
+    getCustomTextValue(currentCode, customLanguages, 'nav', key, t.nav[key]);
 
   const links: { route: PageRoute; label: string }[] = [
-    { route: 'home', label: t.nav.home },
-    { route: 'about', label: t.nav.about },
-    { route: 'services', label: t.nav.services },
-    { route: 'portfolio', label: t.nav.portfolio },
-    { route: 'experience', label: t.nav.experience },
-    ...(showClientSpace ? [{ route: 'client' as PageRoute, label: t.nav.client }] : []),
-    ...(showTestimonials ? [{ route: 'testimonials' as PageRoute, label: t.nav.testimonials }] : []),
-    ...(showBlog ? [{ route: 'blog' as PageRoute, label: t.nav.blog }] : []),
+    { route: 'home', label: navLabel('home') },
+    { route: 'about', label: navLabel('about') },
+    { route: 'services', label: navLabel('services') },
+    { route: 'portfolio', label: navLabel('portfolio') },
+    { route: 'experience', label: navLabel('experience') },
+    ...(showClientSpace ? [{ route: 'client' as PageRoute, label: navLabel('client') }] : []),
+    ...(showTestimonials ? [{ route: 'testimonials' as PageRoute, label: navLabel('testimonials') }] : []),
+    ...(showBlog ? [{ route: 'blog' as PageRoute, label: navLabel('blog') }] : []),
   ];
 
   const handleLink = (route: PageRoute) => {
@@ -87,33 +96,67 @@ export function Navbar({
 
         {/* Zone 3: Language Switch + Primary Action */}
         <div className="hidden lg:flex items-center gap-4 shrink-0">
-          <button
-            type="button"
-            onClick={onToggleLang}
-            className="px-2.5 py-1.5 text-xs font-medium tracking-wider text-[#8EB69B] hover:text-[#DAF1DE] transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-[#163832] hover:border-[#235347] rounded"
-            aria-label={lang === 'fr' ? 'Switch language to English' : 'Passer la langue en français'}
-          >
-            {lang === 'fr' ? 'EN' : 'FR'}
-          </button>
+          {customLanguages.length > 0 && onSelectLangCode ? (
+            <select
+              value={currentCode}
+              onChange={(e) => onSelectLangCode(e.target.value)}
+              aria-label={lang === 'fr' ? 'Choisir la langue' : 'Select language'}
+              className="px-2.5 py-1.5 text-xs font-medium tracking-wider bg-[#051F20] text-[#DAF1DE] border border-[#163832] hover:border-[#235347] rounded outline-none cursor-pointer"
+            >
+              <option value="fr">FR</option>
+              <option value="en">EN</option>
+              {customLanguages.map((cl) => (
+                <option key={cl.code} value={cl.code}>
+                  {cl.code.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleLang}
+              className="px-2.5 py-1.5 text-xs font-medium tracking-wider text-[#8EB69B] hover:text-[#DAF1DE] transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-[#163832] hover:border-[#235347] rounded"
+              aria-label={lang === 'fr' ? 'Switch language to English' : 'Passer la langue en français'}
+            >
+              {lang === 'fr' ? 'EN' : 'FR'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleLink('contact')}
             className="px-4 py-2 text-xs font-medium tracking-wide bg-[#235347] text-[#DAF1DE] hover:bg-[#8EB69B] hover:text-[#0A0A0A] rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {t.nav.quote}
+            {navLabel('quote')}
           </button>
         </div>
 
         {/* Mobile controls */}
         <div className="flex lg:hidden items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onToggleLang}
-            className="min-h-[44px] min-w-[44px] px-2.5 text-xs font-medium text-[#8EB69B] hover:text-[#DAF1DE] border border-[#163832] rounded transition-colors cursor-pointer"
-            aria-label={lang === 'fr' ? 'Switch to English' : 'Passer en français'}
-          >
-            {lang === 'fr' ? 'EN' : 'FR'}
-          </button>
+          {customLanguages.length > 0 && onSelectLangCode ? (
+            <select
+              value={currentCode}
+              onChange={(e) => onSelectLangCode(e.target.value)}
+              aria-label={lang === 'fr' ? 'Choisir la langue' : 'Select language'}
+              className="min-h-[44px] px-2 text-xs font-medium bg-[#051F20] text-[#DAF1DE] border border-[#163832] rounded cursor-pointer"
+            >
+              <option value="fr">FR</option>
+              <option value="en">EN</option>
+              {customLanguages.map((cl) => (
+                <option key={cl.code} value={cl.code}>
+                  {cl.code.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleLang}
+              className="min-h-[44px] min-w-[44px] px-2.5 text-xs font-medium text-[#8EB69B] hover:text-[#DAF1DE] border border-[#163832] rounded transition-colors cursor-pointer"
+              aria-label={lang === 'fr' ? 'Switch to English' : 'Passer en français'}
+            >
+              {lang === 'fr' ? 'EN' : 'FR'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}

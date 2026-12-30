@@ -25,7 +25,7 @@
       "properties": {
         "titleFr": { "type": "string", "minLength": 1, "maxLength": 120 },
         "titleEn": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "category": { "type": "string", "enum": ["interior", "exterior", "editorial", "fashion", "professional"] },
+        "category": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-z0-9][a-z0-9_-]{1,39}$" },
         "descriptionFr": { "type": "string", "maxLength": 500 },
         "descriptionEn": { "type": "string", "maxLength": 500 },
         "locationFr": { "type": "string", "maxLength": 120 },
@@ -318,6 +318,61 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["codeHash", "accessCode", "title", "clientName", "fileName", "imageUrl", "publicId", "active", "allowDownload", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "MessageReply": {
+      "title": "MessageReply",
+      "description": "Admin-only saved reply entry attached to a contact message.",
+      "type": "object",
+      "properties": {
+        "subject": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "sentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["subject", "body", "sentAt"]
+    },
+    "SiteTheme": {
+      "title": "SiteTheme",
+      "description": "Site-wide custom hex color theme configured by the administrator.",
+      "type": "object",
+      "properties": {
+        "presetId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "bg": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "surface": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "surfaceAlt": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "border": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "accent": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "muted": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "text": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["presetId", "bg", "surface", "surfaceAlt", "border", "accent", "muted", "text", "updatedAt"]
+    },
+    "CustomCategory": {
+      "title": "CustomCategory",
+      "description": "Custom portfolio section/category created by the administrator.",
+      "type": "object",
+      "properties": {
+        "labelFr": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "labelEn": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["labelFr", "labelEn", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "CustomLanguage": {
+      "title": "CustomLanguage",
+      "description": "Uploaded custom language pack stored as sanitized JSON string.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 10, "pattern": "^[a-z]{2,5}(-[a-z]{2,4})?$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "baseLang": { "type": "string", "enum": ["fr", "en"] },
+        "translationsJson": { "type": "string", "minLength": 2, "maxLength": 24000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "baseLang", "translationsJson", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -400,6 +455,22 @@
     "/clientPhotoAdmin/{photoId}": {
       "schema": { "$ref": "#/entities/ClientPhotoAdmin" },
       "description": "Admin-only lookup storing readable per-photo codes and image URLs."
+    },
+    "/messages/{messageId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/MessageReply" },
+      "description": "Admin-only reply history for client contact messages."
+    },
+    "/siteTheme/{themeId}": {
+      "schema": { "$ref": "#/entities/SiteTheme" },
+      "description": "Global site color palette document at /siteTheme/main."
+    },
+    "/siteCategories/{catId}": {
+      "schema": { "$ref": "#/entities/CustomCategory" },
+      "description": "Custom portfolio categories/sections managed by admin."
+    },
+    "/siteLanguages/{langCode}": {
+      "schema": { "$ref": "#/entities/CustomLanguage" },
+      "description": "Custom uploaded languages for the portfolio interface."
     }
   }
 }
